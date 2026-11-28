@@ -7,9 +7,33 @@ interpreter (ebasic)... It holds what does not depend on the language
 spoken to the user: the access to the hardware, and as it moves here,
 the storage, the display, the console and the network.
 
-It is an ESP-IDF component, which also builds with ESP8266_RTOS_SDK.
-Its calls are plain C and return an esp_err_t, so that each application
-gives them its own syntax and error messages.
+Its calls are plain C and return espux's own error codes, so that each
+application gives them its own syntax and error messages.
+
+
+Principles
+----------
+
+  - A library, not a framework: no main loop, no task started on its
+    own, no global setup taken over. An application calls what it
+    needs; e32shell, which is meant to be embedded in someone else's
+    application to debug it in place, must stay able to use espux
+    without disturbing its host.
+
+  - The low-level services applications need: hardware access, file
+    systems, Wi-Fi and Bluetooth, the display and fonts, maybe tasks.
+    Not their user interface: commands, syntax and messages stay in
+    each application.
+
+  - Not tied to one build system: the headers and sources are plain C
+    (include/, src/), the ESP-IDF component in idf/ only lists them.
+    ESP8266_RTOS_SDK 3.4 builds them too (with #if for what it lacks),
+    and a Unix build of an application can link the portable parts
+    as a .a library.
+
+  - Safe by default: what the board uses (flash, PSRAM, display, SD
+    card, console pins) is refused to the calls, so that a user typing
+    on a shell or in BASIC cannot crash the board.
 
 
 Using it
@@ -19,7 +43,7 @@ Next to the application's repository (or anywhere, given in ESPUX_PATH),
 in the project's CMakeLists.txt, before project():
 
     set(ESPUX_PATH ${CMAKE_CURRENT_LIST_DIR}/../../../espux CACHE PATH "")
-    list(APPEND EXTRA_COMPONENT_DIRS ${ESPUX_PATH}/components)
+    list(APPEND EXTRA_COMPONENT_DIRS ${ESPUX_PATH}/idf)
 
 then "espux" in the REQUIRES of the components which use it.
 
@@ -27,12 +51,16 @@ then "espux" in the REQUIRES of the components which use it.
 Contents
 --------
 
-    components/espux/include/espux_hw.h   hardware: GPIO modes, pulses
-                       and edge counting, DHT11/22 sensors, ADC in
-                       millivolts, PWM and I2C (not on ESP8266)
-    components/espux/src/hw.c             its implementation
-    doc/API.txt                           the calls, their errors, and
-                                          how an application uses them
+    include/espux.h      platform detection and error codes
+    include/espux_hw.h   hardware: GPIO modes, pulses and edge counting,
+                         DHT11/22 sensors, ADC in millivolts, PWM and I2C
+                         (not on ESP8266)
+    src/hw_esp.c         its implementation for ESP-IDF and the ESP8266
+    idf/espux/           the ESP-IDF / ESP8266_RTOS_SDK component
+    doc/API.txt          the calls, their errors, and how an application
+                         uses them
+
+Users: ebasic and e32shell, in their "espux" branches for now.
 
 Planned: the board presets (Kconfig), the storage ("FLASH:", "SD:" and
 the "RAM:" disk), the ILI9341 display and the buttons, the console

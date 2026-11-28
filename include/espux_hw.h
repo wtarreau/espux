@@ -2,19 +2,17 @@
 /*
  * espux - hardware access: GPIO, pulses, DHT sensors, ADC, PWM, I2C.
  *
- * Plain C calls returning an esp_err_t, for an application to give them
- * its own syntax (a shell's commands, BASIC statements...):
+ * Plain C calls returning a ux_err_t (espux.h), for an application to
+ * give them its own syntax (a shell's commands, BASIC statements...):
  *
- *   ESP_OK                 done
- *   ESP_ERR_INVALID_ARG    bad pin or value
- *   ESP_ERR_INVALID_STATE  resource not set up or busy (I2C bus not
- *                          opened, ADC2 taken by Wi-Fi, no PWM timer
- *                          left...)
- *   ESP_ERR_NOT_SUPPORTED  not on this chip (PWM and I2C on ESP8266)
- *   ESP_ERR_TIMEOUT        a device did not answer at all (DHT)
- *   ESP_FAIL               a device answered wrong or not (I2C NACK,
- *                          DHT checksum)
- *   ESP_ERR_NO_MEM         out of memory
+ *   UX_OK        done
+ *   UX_EINVAL    bad pin or value, a reserved pin
+ *   UX_EBUSY     resource not set up or busy (I2C bus not opened, ADC2
+ *                taken by Wi-Fi, no PWM timer left...)
+ *   UX_ENOTSUP   not on this chip (PWM and I2C on ESP8266)
+ *   UX_ETIMEOUT  a device did not answer at all (DHT)
+ *   UX_EIO       a device answered wrong or not (I2C NACK, DHT checksum)
+ *   UX_ENOMEM    out of memory
  *
  * Pins are GPIO numbers. Those the system uses are refused, even for
  * reading (switching a pin to an input may be enough to break it): the
@@ -23,22 +21,19 @@
  * LEDC), and those the application gives to ux_pin_reserve() (its
  * display, SD card, buttons, console...).
  *
- * The calls that wait (ux_pulse, ux_count) poll the function given to
- * ux_set_break() and return early when it returns non-zero. The others
- * may be called from several tasks at once (a shell's jobs) once
- * ux_hw_init() was called.
+ * The calls that wait (ux_pulse, ux_count) poll a break function given
+ * with its argument (e.g. a shell's context), and return early when it
+ * returns non-zero (^C); NULL for none. The calls may be made from
+ * several tasks at once (a shell's jobs) once ux_hw_init() was called.
  */
 #ifndef ESPUX_HW_H
 #define ESPUX_HW_H
 
 #include <stdint.h>
-#include "esp_err.h"
-#include "sdkconfig.h"
-#if !CONFIG_IDF_TARGET_ESP8266
-#include "esp_adc/adc_oneshot.h"
-#endif
+#include "espux.h"
 
-#if !CONFIG_IDF_TARGET_ESP8266
+#if UX_ESP_IDF
+#include "esp_adc/adc_oneshot.h"
 #define UX_HAVE_PWM 1
 #define UX_HAVE_I2C 1
 #endif
@@ -49,8 +44,8 @@ enum ux_edge { UX_RISE, UX_FALL, UX_ANY };
 /* the lock of the calls, at startup before any other call */
 void ux_hw_init(void);
 
-/* the function polled by long waits: non-zero stops them (e.g. ^C) */
-void ux_set_break(int (*fn)(void));
+/* polled by the waiting calls with its argument: non-zero stops them */
+typedef int (*ux_break_fn)(void *arg);
 
 /* the pins of mask (bit n for GPIO n) refused from now on */
 void ux_pin_reserve(uint64_t mask);
@@ -62,10 +57,10 @@ int ux_pin_out_ok(int n);
 /* the direction (UX_IN, UX_OUT, UX_OD for open drain) or the pull
  * resistor (UX_UP, UX_DOWN, UX_FLOAT, keeping the direction) of pin n
  */
-esp_err_t ux_pin_mode(int n, enum ux_mode m);
+ux_err_t ux_pin_mode(int n, enum ux_mode m);
 
 /* drives pin n to v (0 or not), making it an output first if needed */
-esp_err_t ux_pin_write(int n, int v);
+ux_err_t ux_pin_write(int n, int v);
 
 /* the level of pin n, also of a driven one; an input if not driven */
 int ux_pin_read(int n);
@@ -77,35 +72,36 @@ void ux_pin_reset(int n);
  * already there being skipped (like Arduino's pulseIn()); 0 when none
  * ended within ms
  */
-esp_err_t ux_pulse(int n, int level, long ms, long *us);
+ux_err_t ux_pulse(int n, int level, long ms, long *us, ux_break_fn brk, void *arg);
 
 /* *count: the edges seen on pin n during ms (1 to 3600000), by the pulse
  * counter where the chip has one (MHz), else by interrupts
  */
-esp_err_t ux_count(int n, long ms, enum ux_edge edge, unsigned long *count);
+ux_err_t ux_count(int n, long ms, enum ux_edge edge, unsigned long *count,
+                   ux_break_fn brk, void *arg);
 
 /* *t10, *h10: temperature and humidity in tenths from a DHT22 (AM2302)
  * or DHT11 (type 22 or 11) on pin n; a reading within 2 s of the last
  * one on the same pin gives the same values (the sensor needs the
- * delay). ESP_ERR_TIMEOUT: no sensor, ESP_FAIL: damaged answer.
+ * delay). UX_ETIMEOUT: no sensor, UX_EIO: damaged answer.
  */
-esp_err_t ux_dht(int n, int type, int *t10, int *h10);
+ux_err_t ux_dht(int n, int type, int *t10, int *h10);
 
 /* *mv: millivolts on analog pin n, calibrated where the chip allows; on
  * the ESP8266, n is 0 (TOUT, 0 to 1000 mV at the chip)
  */
-esp_err_t ux_adc(int n, int *mv);
+ux_err_t ux_adc(int n, int *mv);
 
 /* *raw: the reading of analog pin n, uncalibrated (0 to 4095 on the
  * ESP32, 0 to 1023 on the ESP8266)
  */
-esp_err_t ux_adc_raw(int n, int *raw);
+ux_err_t ux_adc_raw(int n, int *raw);
 
-#if !CONFIG_IDF_TARGET_ESP8266
+#if UX_ESP_IDF
 /* the one-shot handle of ADC unit (ADC_UNIT_1...), shared with ux_adc():
  * an application reading a joystick on ADC1 uses this one
  */
-esp_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h);
+ux_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h);
 #endif
 
 #if UX_HAVE_PWM
@@ -113,7 +109,7 @@ esp_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h);
  * freq 0 stops it and gives the pin back as an input. Pins share up to
  * 4 timers (one per frequency).
  */
-esp_err_t ux_pwm(int n, unsigned long freq, float duty);
+ux_err_t ux_pwm(int n, unsigned long freq, float duty);
 
 /* keeps the first LEDC timer and channel for the application (e.g. a
  * display's backlight), before any ux_pwm()
@@ -125,17 +121,17 @@ void ux_pwm_reserve_first(void);
 /* the I2C bus on these pins with the internal pull-ups, at hz (1000 to
  * 1000000); ux_i2c_close() frees them; ux_i2c_info() returns 0 if closed
  */
-esp_err_t ux_i2c_open(int sda, int scl, long hz);
+ux_err_t ux_i2c_open(int sda, int scl, long hz);
 void ux_i2c_close(void);
 int ux_i2c_info(int *sda, int *scl, long *hz);
 
 /* ESP_OK if a device answers at addr (0 to 127) */
-esp_err_t ux_i2c_probe(int addr);
+ux_err_t ux_i2c_probe(int addr);
 
 /* writes wn bytes of w (none if 0), then reads rn bytes into r (none if
  * 0), with a repeated start between both
  */
-esp_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn);
+ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn);
 #endif
 
 #endif

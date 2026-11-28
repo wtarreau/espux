@@ -1,8 +1,8 @@
 espux API
 =========
 
-All calls are C, declared in components/espux/include/espux_*.h, and
-prefixed with "ux_". Those which may fail return an esp_err_t, which the
+All calls are C, declared in include/espux*.h, and prefixed with "ux_".
+Those which may fail return a ux_err_t (espux.h), which the
 application turns into its own messages; results come back through
 pointers. They build with ESP-IDF 5.x (ESP32, S2, S3, C3, C6...) and with
 ESP8266_RTOS_SDK 3.4, where some parts are missing (see each section).
@@ -11,16 +11,19 @@ ESP8266_RTOS_SDK 3.4, where some parts are missing (see each section).
 Error codes
 -----------
 
-    ESP_OK                 done
-    ESP_ERR_INVALID_ARG    bad pin or value; a reserved pin
-    ESP_ERR_INVALID_STATE  resource not set up or busy: I2C bus not
-                           opened, ADC2 taken by Wi-Fi, no PWM channel or
-                           timer left, interrupt service unavailable
-    ESP_ERR_NOT_SUPPORTED  not on this chip
-    ESP_ERR_TIMEOUT        a device did not answer at all (DHT)
-    ESP_FAIL               a device answered wrong or not at all on a bus
-                           (I2C NACK, DHT checksum)
-    ESP_ERR_NO_MEM         out of memory
+    UX_OK        done (0)
+    UX_EINVAL    bad pin or value; a reserved pin
+    UX_EBUSY     resource not set up or busy: I2C bus not opened, ADC2
+                 taken by Wi-Fi, no PWM channel or timer left,
+                 interrupt service unavailable
+    UX_ENOTSUP   not on this chip
+    UX_ETIMEOUT  a device did not answer at all (DHT)
+    UX_EIO       a device answered wrong or not at all on a bus (I2C
+                 NACK, DHT checksum)
+    UX_ENOMEM    out of memory
+
+They are negative, and do not depend on ESP-IDF's esp_err_t, so that
+the headers also serve an application's Unix build.
 
 For example, ebasic maps them to "Illegal function call", "Device
 unavailable", "Device unavailable", "Device Timeout", "Device I/O Error"
@@ -36,10 +39,6 @@ Setup, at startup:
         Creates the lock which lets several tasks (a shell's jobs) call
         espux at once. Without it, the calls are for a single task.
 
-    void ux_set_break(int (*fn)(void))
-        The function the waiting calls (ux_pulse, ux_count) poll every
-        50 ms or so: non-zero makes them return early (^C).
-
     void ux_pin_reserve(uint64_t mask)
         Bit n set: GPIO n is refused by all the calls from now on, even
         for reading. The application lists the pins of its devices:
@@ -48,20 +47,22 @@ Setup, at startup:
 Pins are GPIO numbers. The pins IDF reserved before the first espux call
 are refused too: the flash and the PSRAM (GPIO6-11, and 16-17 with the
 PSRAM of an ESP32 WROVER), and the pins of drivers set up before (LEDC
-for a backlight...). The mask is taken once, because LEDC reserves the
-pins it drives and never frees them. On the ESP8266, GPIO6-11 are
-refused.
+for a backlight...). Only the output-capable ones are taken from IDF's
+mask, which also lists the input-only pins (GPIO34-39 on the ESP32)
+although nothing uses them. The mask is taken once, because LEDC
+reserves the pins it drives and never frees them. On the ESP8266,
+GPIO6-11 are refused.
 
     int ux_pin_ok(int n)
     int ux_pin_out_ok(int n)
         1 if GPIO n exists and is not reserved / may also be an output.
 
-    esp_err_t ux_pin_mode(int n, enum ux_mode m)
+    ux_err_t ux_pin_mode(int n, enum ux_mode m)
         UX_IN, UX_OUT, UX_OD (open drain): the direction; UX_UP, UX_DOWN,
         UX_FLOAT: the pull resistor, keeping the direction. OUT and OD
         keep the input on, so that ux_pin_read() reads the level driven.
 
-    esp_err_t ux_pin_write(int n, int v)
+    ux_err_t ux_pin_write(int n, int v)
         Drives GPIO n to v (0 or not), making it an output if needed.
 
     int ux_pin_read(int n)
@@ -75,41 +76,47 @@ gpio_set_direction() leaves the function it had, which on GPIO12-15 of
 the ESP32 is JTAG after a reset (the pin then reads but does not drive).
 PWM, I2C, DHT and ADC take the pin over from the others.
 
-    esp_err_t ux_pulse(int n, int level, long ms, long *us)
+    typedef int (*ux_break_fn)(void *arg)
+        The waiting calls (ux_pulse, ux_count) take one with its
+        argument (a shell's context...), poll it every 50 ms or so, and
+        return early when it returns non-zero (^C). NULL: none.
+
+    ux_err_t ux_pulse(int n, int level, long ms, long *us,
+                       ux_break_fn brk, void *arg)
         The length in us of the next pulse at level (0 or 1), a pulse
         already there being skipped, like Arduino's pulseIn(). *us is 0
         when none ended within ms, or after a break. Timed by interrupts.
 
-    esp_err_t ux_count(int n, long ms, enum ux_edge edge,
-                       unsigned long *count)
+    ux_err_t ux_count(int n, long ms, enum ux_edge edge,
+                       unsigned long *count, ux_break_fn brk, void *arg)
         The edges (UX_RISE, UX_FALL, UX_ANY) seen during ms (1 to
         3600000): the pulse counter where the chip has one (MHz),
         interrupts otherwise (some 10 kHz on the ESP8266).
 
-    esp_err_t ux_dht(int n, int type, int *t10, int *h10)
+    ux_err_t ux_dht(int n, int type, int *t10, int *h10)
         Temperature and relative humidity in tenths from a DHT22 (type
         22, also AM2302) or DHT11 (11). The sensor needs a pull-up (most
         modules have one) and 2 s between readings: a reading within 2 s
         of the last one on the same pin returns the same values, another
-        pin waits. ESP_ERR_TIMEOUT: no sensor; ESP_FAIL: damaged answer,
+        pin waits. UX_ETIMEOUT: no sensor; UX_EIO: damaged answer,
         try again in 2 s. Interrupts are off for about 4 ms.
 
-    esp_err_t ux_adc(int n, int *mv)
-    esp_err_t ux_adc_raw(int n, int *raw)
+    ux_err_t ux_adc(int n, int *mv)
+    ux_err_t ux_adc_raw(int n, int *raw)
         Millivolts on an analog pin, 12 dB attenuation (0 to about 3100
         mV), calibrated where the chip has the data; or the raw reading
-        (0 to 4095). On the ESP32, ADC2's pins are ESP_ERR_INVALID_STATE
+        (0 to 4095). On the ESP32, ADC2's pins are UX_EBUSY
         while Wi-Fi runs. On the ESP8266, n is 0 (TOUT, 0 to 1000 mV at
         the chip, raw 0 to 1023).
 
-    esp_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h)
+    ux_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h)
         (not on ESP8266) The one-shot handle of an ADC unit, created on
         first use and shared with ux_adc(): an application reading a
         joystick uses it rather than its own, which would take the unit.
 
 PWM (UX_HAVE_PWM: not on ESP8266), on the LEDC in low speed mode:
 
-    esp_err_t ux_pwm(int n, unsigned long freq, float duty)
+    ux_err_t ux_pwm(int n, unsigned long freq, float duty)
         A square wave of freq Hz (up to 40 MHz), high during duty % of
         the period (0 to 100). Pins of the same frequency share a timer;
         4 timers, 8 channels (6 on some chips). The duty resolution is
@@ -123,7 +130,7 @@ PWM (UX_HAVE_PWM: not on ESP8266), on the LEDC in low speed mode:
 
 I2C (UX_HAVE_I2C: not on ESP8266), with the i2c_master driver:
 
-    esp_err_t ux_i2c_open(int sda, int scl, long hz)
+    ux_err_t ux_i2c_open(int sda, int scl, long hz)
         The bus on these pins with the internal pull-ups (external ones
         are better above 100 kHz), at hz (1000 to 1000000). Opening it
         again moves it.
@@ -132,13 +139,13 @@ I2C (UX_HAVE_I2C: not on ESP8266), with the i2c_master driver:
     int ux_i2c_info(int *sda, int *scl, long *hz)
         Frees the pins / 1 and the settings if the bus is open.
 
-    esp_err_t ux_i2c_probe(int addr)
-        ESP_OK if a device acknowledges addr (0 to 127), ESP_FAIL if
+    ux_err_t ux_i2c_probe(int addr)
+        UX_OK if a device acknowledges addr (0 to 127), UX_EIO if
         none; scanning is probing 0x08 to 0x77.
 
-    esp_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
+    ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
         Writes wn bytes (none if 0), then reads rn (none if 0) after a
-        repeated start, 200 ms at most. ESP_FAIL when the device does not
+        repeated start, 200 ms at most. UX_EIO when the device does not
         acknowledge.
 
 
@@ -148,20 +155,19 @@ Using it from an application
 The project's CMakeLists.txt, before project():
 
     set(ESPUX_PATH ${CMAKE_CURRENT_LIST_DIR}/../../../espux CACHE PATH "")
-    list(APPEND EXTRA_COMPONENT_DIRS ${ESPUX_PATH}/components)
+    list(APPEND EXTRA_COMPONENT_DIRS ${ESPUX_PATH}/idf)
 
 and "espux" in the REQUIRES of the component using it. At startup:
 
     ux_hw_init();
     ux_pin_reserve(BIT64(LCD_DC) | BIT64(SD_CS) | ...);
-    ux_set_break(my_break_check);
 
 then, e.g. for a command "dht pin":
 
     int t, h;
-    esp_err_t e = ux_dht(pin, 22, &t, &h);
+    ux_err_t e = ux_dht(pin, 22, &t, &h);
 
-    if (e == ESP_ERR_TIMEOUT)
+    if (e == UX_ETIMEOUT)
         print("no sensor");
-    else if (e == ESP_OK)
+    else if (e == UX_OK)
         printf("%d.%d C %d.%d %%\n", t / 10, t % 10, h / 10, h % 10);
