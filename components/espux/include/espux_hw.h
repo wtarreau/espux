@@ -1,0 +1,111 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * espux - hardware access: GPIO, pulses, DHT sensors, ADC, PWM, I2C.
+ *
+ * Plain C calls returning an esp_err_t, for an application to give them
+ * its own syntax (a shell's commands, BASIC statements...):
+ *
+ *   ESP_OK                 done
+ *   ESP_ERR_INVALID_ARG    bad pin or value
+ *   ESP_ERR_INVALID_STATE  resource not set up or busy (I2C bus not
+ *                          opened, ADC2 taken by Wi-Fi, no PWM timer
+ *                          left...)
+ *   ESP_ERR_NOT_SUPPORTED  not on this chip (PWM and I2C on ESP8266)
+ *   ESP_ERR_TIMEOUT        a device did not answer at all (DHT)
+ *   ESP_FAIL               a device answered wrong or not (I2C NACK,
+ *                          DHT checksum)
+ *   ESP_ERR_NO_MEM         out of memory
+ *
+ * Pins are GPIO numbers. On the ESP8266, GPIO6-11 (the flash) are
+ * refused. The calls that wait (ux_pulse, ux_count) poll the function
+ * given to ux_set_break() and return early when it returns non-zero.
+ */
+#ifndef ESPUX_HW_H
+#define ESPUX_HW_H
+
+#include "esp_err.h"
+#include "sdkconfig.h"
+
+#if !CONFIG_IDF_TARGET_ESP8266
+#define UX_HAVE_PWM 1
+#define UX_HAVE_I2C 1
+#endif
+
+enum ux_mode { UX_IN, UX_OUT, UX_OD, UX_UP, UX_DOWN, UX_FLOAT };
+enum ux_edge { UX_RISE, UX_FALL, UX_ANY };
+
+/* the function polled by long waits: non-zero stops them (e.g. ^C) */
+void ux_set_break(int (*fn)(void));
+
+/* GPIO n exists (and is not the flash) / may be an output */
+int ux_pin_ok(int n);
+int ux_pin_out_ok(int n);
+
+/* the direction (UX_IN, UX_OUT, UX_OD for open drain) or the pull
+ * resistor (UX_UP, UX_DOWN, UX_FLOAT, keeping the direction) of pin n
+ */
+esp_err_t ux_pin_mode(int n, enum ux_mode m);
+
+/* drives pin n to v (0 or not), making it an output first if needed */
+esp_err_t ux_pin_write(int n, int v);
+
+/* the level of pin n, also of a driven one; an input if not driven */
+int ux_pin_read(int n);
+
+/* the pad of pin n back to its GPIO function, no longer driven */
+void ux_pin_reset(int n);
+
+/* *us: the length of the next pulse at level (0 or 1) on pin n, one
+ * already there being skipped (like Arduino's pulseIn()); 0 when none
+ * ended within ms
+ */
+esp_err_t ux_pulse(int n, int level, long ms, long *us);
+
+/* *count: the edges seen on pin n during ms (1 to 3600000), by the pulse
+ * counter where the chip has one (MHz), else by interrupts
+ */
+esp_err_t ux_count(int n, long ms, enum ux_edge edge, unsigned long *count);
+
+/* *t10, *h10: temperature and humidity in tenths from a DHT22 (AM2302)
+ * or DHT11 (type 22 or 11) on pin n; a reading within 2 s of the last
+ * one on the same pin gives the same values (the sensor needs the
+ * delay). ESP_ERR_TIMEOUT: no sensor, ESP_FAIL: damaged answer.
+ */
+esp_err_t ux_dht(int n, int type, int *t10, int *h10);
+
+/* *mv: millivolts on analog pin n, calibrated where the chip allows; on
+ * the ESP8266, n is 0 (TOUT, 0 to 1000 mV at the chip)
+ */
+esp_err_t ux_adc(int n, int *mv);
+
+#if UX_HAVE_PWM
+/* a square wave of freq Hz on pin n, high during duty % of the period;
+ * freq 0 stops it and gives the pin back as an input. Pins share up to
+ * 4 timers (one per frequency).
+ */
+esp_err_t ux_pwm(int n, unsigned long freq, float duty);
+
+/* keeps the first LEDC timer and channel for the application (e.g. a
+ * display's backlight), before any ux_pwm()
+ */
+void ux_pwm_reserve_first(void);
+#endif
+
+#if UX_HAVE_I2C
+/* the I2C bus on these pins with the internal pull-ups, at khz (1 to
+ * 1000); ux_i2c_close() frees them; ux_i2c_info() returns 0 if closed
+ */
+esp_err_t ux_i2c_open(int sda, int scl, int khz);
+void ux_i2c_close(void);
+int ux_i2c_info(int *sda, int *scl, int *khz);
+
+/* ESP_OK if a device answers at addr (0 to 127) */
+esp_err_t ux_i2c_probe(int addr);
+
+/* writes wn bytes of w (none if 0), then reads rn bytes into r (none if
+ * 0), with a repeated start between both
+ */
+esp_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn);
+#endif
+
+#endif

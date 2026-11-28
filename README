@@ -1,0 +1,43 @@
+espux - ESP unix services
+=========================
+
+espux is the common ground of applications running on Espressif chips
+which want to look like a small Unix machine: a shell (e32shell), an
+interpreter (ebasic)... It holds what does not depend on the language
+spoken to the user: the access to the hardware, and as it moves here,
+the storage, the display, the console and the network.
+
+It is an ESP-IDF component, which also builds with ESP8266_RTOS_SDK.
+Its calls are plain C and return an esp_err_t, so that each application
+gives them its own syntax and error messages.
+
+
+Using it
+--------
+
+Next to the application's repository (or anywhere, given in ESPUX_PATH),
+in the project's CMakeLists.txt, before project():
+
+    set(ESPUX_PATH ${CMAKE_CURRENT_LIST_DIR}/../../../espux CACHE PATH "")
+    list(APPEND EXTRA_COMPONENT_DIRS ${ESPUX_PATH}/components)
+
+then "espux" in the REQUIRES of the components which use it.
+
+
+Contents
+--------
+
+    components/espux/include/espux_hw.h   hardware: GPIO modes, pulses
+                       and edge counting, DHT11/22 sensors, ADC in
+                       millivolts, PWM and I2C (not on ESP8266)
+    components/espux/src/hw.c             its implementation
+
+Planned: the board presets (Kconfig), the storage ("FLASH:", "SD:" and
+the "RAM:" disk), the ILI9341 display and the buttons, the console
+(UART, USB Serial/JTAG, Bluetooth keyboard), Wi-Fi and the time.
+
+
+License
+-------
+
+MIT, see LICENSE.
