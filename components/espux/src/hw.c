@@ -32,6 +32,27 @@
 #include "espux_hw.h"
 
 static int (*brk_fn)(void);
+static SemaphoreHandle_t lock;
+
+void ux_hw_init(void)
+{
+	if (!lock)
+		lock = xSemaphoreCreateRecursiveMutex();
+}
+
+static void take(void)
+{
+	if (lock)
+		xSemaphoreTakeRecursive(lock, portMAX_DELAY);
+}
+
+/* gives the lock back, returning e */
+static esp_err_t give(esp_err_t e)
+{
+	if (lock)
+		xSemaphoreGiveRecursive(lock);
+	return e;
+}
 
 void ux_set_break(int (*fn)(void))
 {
@@ -147,14 +168,19 @@ void ux_pin_reset(int n)
 {
 	if (!ux_pin_ok(n))
 		return;
+	take();
 	pin_take(n);
 	gpio_set_direction(n, GPIO_MODE_INPUT);
+	give(ESP_OK);
 }
 
 esp_err_t ux_pin_mode(int n, enum ux_mode m)
 {
+	esp_err_t e = ESP_OK;
+
 	if (!ux_pin_ok(n) || ((m == UX_OUT || m == UX_OD) && !ux_pin_out_ok(n)))
 		return ESP_ERR_INVALID_ARG;
+	take();
 	switch (m) {
 	case UX_IN:
 		ux_pin_reset(n);
@@ -175,28 +201,34 @@ esp_err_t ux_pin_mode(int n, enum ux_mode m)
 		gpio_set_pull_mode(n, GPIO_FLOATING);
 		break;
 	default:
-		return ESP_ERR_INVALID_ARG;
+		e = ESP_ERR_INVALID_ARG;
 	}
-	return ESP_OK;
+	return give(e);
 }
 
 esp_err_t ux_pin_write(int n, int v)
 {
 	if (!ux_pin_out_ok(n))
 		return ESP_ERR_INVALID_ARG;
+	take();
 	if (!(outputs >> n & 1))
 		ux_pin_mode(n, UX_OUT);
 	gpio_set_level(n, v != 0);
-	return ESP_OK;
+	return give(ESP_OK);
 }
 
 int ux_pin_read(int n)
 {
+	int v;
+
 	if (!ux_pin_ok(n))
 		return 0;
+	take();
 	if (!(outputs >> n & 1))
 		gpio_set_direction(n, GPIO_MODE_INPUT);
-	return gpio_get_level(n);
+	v = gpio_get_level(n);
+	give(ESP_OK);
+	return v;
 }
 
 static int isr_ready;	/* the GPIO interrupt service is installed */
@@ -380,6 +412,7 @@ esp_err_t ux_dht(int n, int type, int *t10, int *h10)
 		/* 2 s apart from the previous reading, of any sensor */
 		while (dht_last.used && now_ms() - dht_last.ms < 2000)
 			vTaskDelay(pdMS_TO_TICKS(50));
+		take();
 		pin_take(n);
 		gpio_set_pull_mode(n, GPIO_PULLUP_ONLY);
 		gpio_set_direction(n, OD_MODE);
@@ -408,9 +441,9 @@ esp_err_t ux_dht(int n, int type, int *t10, int *h10)
 		dht_last.used = 1;
 		dht_last.pin = -1;
 		if (err == 1)
-			return ESP_ERR_TIMEOUT;
+			return give(ESP_ERR_TIMEOUT);
 		if (err || ((b[0] + b[1] + b[2] + b[3]) & 0xff) != b[4])
-			return ESP_FAIL;
+			return give(ESP_FAIL);
 		if (type == 11) {
 			dht_last.h = b[0] * 10 + b[1] % 10;
 			dht_last.t = (b[2] & 0x7f) * 10 + b[3] % 10;
@@ -424,6 +457,7 @@ esp_err_t ux_dht(int n, int type, int *t10, int *h10)
 		}
 		dht_last.pin = n;
 		dht_last.type = type;
+		give(ESP_OK);
 	}
 	*t10 = dht_last.t;
 	*h10 = dht_last.h;
@@ -433,24 +467,34 @@ esp_err_t ux_dht(int n, int type, int *t10, int *h10)
 /* ---- ADC ---- */
 
 #if CONFIG_IDF_TARGET_ESP8266
-esp_err_t ux_adc(int n, int *mv)
+esp_err_t ux_adc_raw(int n, int *raw)
 {
 	static int ready;
 	uint16_t v;
 
 	if (n != 0)
 		return ESP_ERR_INVALID_ARG;
+	take();
 	if (!ready) {
 		adc_config_t c = { .mode = ADC_READ_TOUT_MODE, .clk_div = 8 };
 
 		if (adc_init(&c) != ESP_OK)
-			return ESP_ERR_INVALID_STATE;
+			return give(ESP_ERR_INVALID_STATE);
 		ready = 1;
 	}
 	if (adc_read(&v) != ESP_OK)
-		return ESP_FAIL;
-	*mv = v * 1000L / 1023;
-	return ESP_OK;
+		return give(ESP_FAIL);
+	*raw = v;
+	return give(ESP_OK);
+}
+
+esp_err_t ux_adc(int n, int *mv)
+{
+	esp_err_t e = ux_adc_raw(n, mv);
+
+	if (e == ESP_OK)
+		*mv = *mv * 1000L / 1023;
+	return e;
 }
 #else
 static adc_oneshot_unit_handle_t adc_unit[SOC_ADC_PERIPH_NUM];
@@ -461,40 +505,60 @@ esp_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h)
 {
 	if (unit < 0 || unit >= SOC_ADC_PERIPH_NUM)
 		return ESP_ERR_INVALID_ARG;
+	take();
 	if (!adc_unit[unit]) {
 		adc_oneshot_unit_init_cfg_t uc = { .unit_id = unit };
 
 		if (adc_oneshot_new_unit(&uc, &adc_unit[unit]) != ESP_OK) {
 			adc_unit[unit] = NULL;
-			return ESP_ERR_INVALID_STATE;
+			return give(ESP_ERR_INVALID_STATE);
 		}
 	}
 	*h = adc_unit[unit];
-	return ESP_OK;
+	return give(ESP_OK);
 }
 
-esp_err_t ux_adc(int n, int *mv)
+/* the raw reading and the unit of pin n, with the lock taken */
+static esp_err_t adc_read(int n, int *raw, adc_unit_t *unit)
 {
 	adc_oneshot_chan_cfg_t cc = {
 		.atten = ADC_ATTEN_DB_12,
 		.bitwidth = ADC_BITWIDTH_DEFAULT,
 	};
-	adc_unit_t unit;
-	adc_channel_t ch;
-	int raw;
-
 	adc_oneshot_unit_handle_t h;
+	adc_channel_t ch;
 
-	if (!ux_pin_ok(n) || adc_oneshot_io_to_channel(n, &unit, &ch) != ESP_OK)
+	if (!ux_pin_ok(n) || adc_oneshot_io_to_channel(n, unit, &ch) != ESP_OK)
 		return ESP_ERR_INVALID_ARG;
-	if (ux_adc_unit(unit, &h) != ESP_OK)
+	if (ux_adc_unit(*unit, &h) != ESP_OK)
 		return ESP_ERR_INVALID_STATE;
 	pwm_release(n);
 	outputs &= ~(1ULL << n);
 	adc_oneshot_config_channel(h, ch, &cc);
-	/* on the ESP32, Wi-Fi takes ADC2 */
-	if (adc_oneshot_read(h, ch, &raw) != ESP_OK)
+	/* on the ESP32, Wi-Fi takes ADC2 (ESP_ERR_TIMEOUT) */
+	if (adc_oneshot_read(h, ch, raw) != ESP_OK)
 		return ESP_ERR_INVALID_STATE;
+	return ESP_OK;
+}
+
+esp_err_t ux_adc_raw(int n, int *raw)
+{
+	adc_unit_t unit;
+
+	take();
+	return give(adc_read(n, raw, &unit));
+}
+
+esp_err_t ux_adc(int n, int *mv)
+{
+	adc_unit_t unit;
+	esp_err_t e;
+	int raw;
+
+	take();
+	e = adc_read(n, &raw, &unit);
+	if (e != ESP_OK)
+		return give(e);
 	if (!adc_cali_tried[unit]) {
 		adc_cali_tried[unit] = 1;
 #if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
@@ -513,7 +577,7 @@ esp_err_t ux_adc(int n, int *mv)
 	}
 	if (!adc_cali[unit] || adc_cali_raw_to_voltage(adc_cali[unit], raw, mv) != ESP_OK)
 		*mv = raw * 3100 / ((1 << SOC_ADC_RTC_MAX_BITWIDTH) - 1);	/* uncalibrated */
-	return ESP_OK;
+	return give(ESP_OK);
 }
 #endif
 
@@ -592,7 +656,7 @@ static int pwm_timer(unsigned long freq)
 	return i;
 }
 
-esp_err_t ux_pwm(int n, unsigned long freq, float duty)
+static esp_err_t pwm_set(int n, unsigned long freq, float duty)
 {
 	ledc_channel_config_t cc = {
 		.speed_mode = LEDC_LOW_SPEED_MODE,
@@ -627,22 +691,36 @@ esp_err_t ux_pwm(int n, unsigned long freq, float duty)
 	pwm_ch[ch].timer = t;
 	return ESP_OK;
 }
+
+esp_err_t ux_pwm(int n, unsigned long freq, float duty)
+{
+	take();
+	return give(pwm_set(n, freq, duty));
+}
 #endif
 
 /* ---- I2C ---- */
 
 #if UX_HAVE_I2C
 static i2c_master_bus_handle_t i2c_bus;
-static int i2c_sda, i2c_scl, i2c_khz;
+static int i2c_sda, i2c_scl;
+static long i2c_hz;
 
-void ux_i2c_close(void)
+static void i2c_close(void)
 {
 	if (i2c_bus)
 		i2c_del_master_bus(i2c_bus);
 	i2c_bus = NULL;
 }
 
-esp_err_t ux_i2c_open(int sda, int scl, int khz)
+void ux_i2c_close(void)
+{
+	take();
+	i2c_close();
+	give(ESP_OK);
+}
+
+static esp_err_t i2c_open(int sda, int scl, long hz)
 {
 	i2c_master_bus_config_t bc = {
 		.i2c_port = -1,
@@ -651,11 +729,11 @@ esp_err_t ux_i2c_open(int sda, int scl, int khz)
 		.flags.enable_internal_pullup = true,
 	};
 
-	if (!ux_pin_out_ok(sda) || !ux_pin_out_ok(scl) || sda == scl || khz < 1 || khz > 1000)
+	if (!ux_pin_out_ok(sda) || !ux_pin_out_ok(scl) || sda == scl || hz < 1000 || hz > 1000000)
 		return ESP_ERR_INVALID_ARG;
 	/* a device which does not answer is the caller's error to report */
 	esp_log_level_set("i2c.master", ESP_LOG_NONE);
-	ux_i2c_close();
+	i2c_close();
 	pin_take(sda);
 	pin_take(scl);
 	bc.sda_io_num = sda;
@@ -666,27 +744,43 @@ esp_err_t ux_i2c_open(int sda, int scl, int khz)
 	}
 	i2c_sda = sda;
 	i2c_scl = scl;
-	i2c_khz = khz;
+	i2c_hz = hz;
 	return ESP_OK;
 }
 
-int ux_i2c_info(int *sda, int *scl, int *khz)
+esp_err_t ux_i2c_open(int sda, int scl, long hz)
 {
-	if (!i2c_bus)
-		return 0;
-	*sda = i2c_sda;
-	*scl = i2c_scl;
-	*khz = i2c_khz;
-	return 1;
+	take();
+	return give(i2c_open(sda, scl, hz));
+}
+
+int ux_i2c_info(int *sda, int *scl, long *hz)
+{
+	int r = 0;
+
+	take();
+	if (i2c_bus) {
+		*sda = i2c_sda;
+		*scl = i2c_scl;
+		*hz = i2c_hz;
+		r = 1;
+	}
+	give(ESP_OK);
+	return r;
 }
 
 esp_err_t ux_i2c_probe(int addr)
 {
+	esp_err_t e;
+
 	if (addr < 0 || addr > 0x7f)
 		return ESP_ERR_INVALID_ARG;
+	take();
 	if (!i2c_bus)
-		return ESP_ERR_INVALID_STATE;
-	return i2c_master_probe(i2c_bus, addr, 50) == ESP_OK ? ESP_OK : ESP_FAIL;
+		e = ESP_ERR_INVALID_STATE;
+	else
+		e = i2c_master_probe(i2c_bus, addr, 50) == ESP_OK ? ESP_OK : ESP_FAIL;
+	return give(e);
 }
 
 esp_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
@@ -700,11 +794,12 @@ esp_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
 
 	if (addr < 0 || addr > 0x7f || wn < 0 || rn < 0 || (!wn && !rn))
 		return ESP_ERR_INVALID_ARG;
+	take();
 	if (!i2c_bus)
-		return ESP_ERR_INVALID_STATE;
-	dc.scl_speed_hz = i2c_khz * 1000;
+		return give(ESP_ERR_INVALID_STATE);
+	dc.scl_speed_hz = i2c_hz;
 	if (i2c_master_bus_add_device(i2c_bus, &dc, &dev) != ESP_OK)
-		return ESP_ERR_INVALID_STATE;
+		return give(ESP_ERR_INVALID_STATE);
 	if (wn && rn)
 		e = i2c_master_transmit_receive(dev, w, wn, r, rn, 200);
 	else if (rn)
@@ -712,6 +807,6 @@ esp_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
 	else
 		e = i2c_master_transmit(dev, w, wn, 200);
 	i2c_master_bus_rm_device(dev);
-	return e == ESP_OK ? ESP_OK : ESP_FAIL;
+	return give(e == ESP_OK ? ESP_OK : ESP_FAIL);
 }
 #endif

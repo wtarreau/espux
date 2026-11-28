@@ -31,6 +31,8 @@ Contents
                        and edge counting, DHT11/22 sensors, ADC in
                        millivolts, PWM and I2C (not on ESP8266)
     components/espux/src/hw.c             its implementation
+    doc/API.txt                           the calls, their errors, and
+                                          how an application uses them
 
 Planned: the board presets (Kconfig), the storage ("FLASH:", "SD:" and
 the "RAM:" disk), the ILI9341 display and the buttons, the console

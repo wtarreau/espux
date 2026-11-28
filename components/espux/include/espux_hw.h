@@ -24,7 +24,9 @@
  * display, SD card, buttons, console...).
  *
  * The calls that wait (ux_pulse, ux_count) poll the function given to
- * ux_set_break() and return early when it returns non-zero.
+ * ux_set_break() and return early when it returns non-zero. The others
+ * may be called from several tasks at once (a shell's jobs) once
+ * ux_hw_init() was called.
  */
 #ifndef ESPUX_HW_H
 #define ESPUX_HW_H
@@ -43,6 +45,9 @@
 
 enum ux_mode { UX_IN, UX_OUT, UX_OD, UX_UP, UX_DOWN, UX_FLOAT };
 enum ux_edge { UX_RISE, UX_FALL, UX_ANY };
+
+/* the lock of the calls, at startup before any other call */
+void ux_hw_init(void);
 
 /* the function polled by long waits: non-zero stops them (e.g. ^C) */
 void ux_set_break(int (*fn)(void));
@@ -91,6 +96,11 @@ esp_err_t ux_dht(int n, int type, int *t10, int *h10);
  */
 esp_err_t ux_adc(int n, int *mv);
 
+/* *raw: the reading of analog pin n, uncalibrated (0 to 4095 on the
+ * ESP32, 0 to 1023 on the ESP8266)
+ */
+esp_err_t ux_adc_raw(int n, int *raw);
+
 #if !CONFIG_IDF_TARGET_ESP8266
 /* the one-shot handle of ADC unit (ADC_UNIT_1...), shared with ux_adc():
  * an application reading a joystick on ADC1 uses this one
@@ -112,12 +122,12 @@ void ux_pwm_reserve_first(void);
 #endif
 
 #if UX_HAVE_I2C
-/* the I2C bus on these pins with the internal pull-ups, at khz (1 to
- * 1000); ux_i2c_close() frees them; ux_i2c_info() returns 0 if closed
+/* the I2C bus on these pins with the internal pull-ups, at hz (1000 to
+ * 1000000); ux_i2c_close() frees them; ux_i2c_info() returns 0 if closed
  */
-esp_err_t ux_i2c_open(int sda, int scl, int khz);
+esp_err_t ux_i2c_open(int sda, int scl, long hz);
 void ux_i2c_close(void);
-int ux_i2c_info(int *sda, int *scl, int *khz);
+int ux_i2c_info(int *sda, int *scl, long *hz);
 
 /* ESP_OK if a device answers at addr (0 to 127) */
 esp_err_t ux_i2c_probe(int addr);
