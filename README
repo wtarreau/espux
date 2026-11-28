@@ -56,14 +56,16 @@ Contents
                          DHT11/22 sensors, ADC in millivolts, PWM and I2C
                          (not on ESP8266)
     src/hw_esp.c         its implementation for ESP-IDF and the ESP8266
+    include/espux_ramfs.h  a RAM disk (ESP-IDF), a VFS of flat files in
+    src/ramfs_esp.c        PSRAM: "RAM:" in ebasic, /ram in e32shell
     idf/espux/           the ESP-IDF / ESP8266_RTOS_SDK component
     doc/API.txt          the calls, their errors, and how an application
                          uses them
 
 Users: ebasic and e32shell, in their "espux" branches for now.
 
-Planned: the board presets (Kconfig), the storage ("FLASH:", "SD:" and
-the "RAM:" disk), the ILI9341 display and the buttons, the console
+Planned: the board presets (Kconfig), the storage (flash and SD card
+mounts), the ILI9341 display and the buttons, the console
 (UART, USB Serial/JTAG, Bluetooth keyboard), Wi-Fi and the time.
 
 

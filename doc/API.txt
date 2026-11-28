@@ -149,6 +149,26 @@ I2C (UX_HAVE_I2C: not on ESP8266), with the i2c_master driver:
         acknowledge.
 
 
+RAM disk: espux_ramfs.h (ESP-IDF only)
+--------------------------------------
+
+    ux_err_t ux_ramfs_mount(const char *path)
+        Registers the RAM disk as a VFS at path (e.g. "/ram"), once: up
+        to 16 files with flat names of up to 32 characters (no
+        directories), lost at restart. fopen(), stat(), rename(),
+        unlink() and opendir() on its root work. Their data is in PSRAM
+        when there is some, else in the internal heap; it grows by half
+        again as written and is trimmed to its size at close. 8 files
+        may be open at once.
+
+    void ux_ramfs_usage(int *files, long *bytes, long *avail)
+        The files, the bytes they take and, if avail is not NULL, the
+        bytes left for them (the free PSRAM or internal heap).
+
+ebasic shows it as "RAM:" (MEM tells its use), e32shell as "/ram"
+(df).
+
+
 Using it from an application
 ----------------------------
 
