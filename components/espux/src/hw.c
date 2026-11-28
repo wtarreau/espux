@@ -18,6 +18,7 @@
 #else
 #include "esp_rom_sys.h"
 #include "esp_rom_gpio.h"
+#include "esp_private/esp_gpio_reserve.h"
 #include "soc/soc_caps.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
@@ -69,16 +70,42 @@ static uint64_t outputs;	/* pins driven by ux_pin_write / ux_pin_mode */
 #define OD_MODE  GPIO_MODE_INPUT_OUTPUT_OD
 #endif
 
+#if CONFIG_IDF_TARGET_ESP8266
+#define GPIO_IS_VALID_OUTPUT_GPIO(n) GPIO_IS_VALID_GPIO(n)
+#endif
+
+static uint64_t reserved;
+static int reserved_ready;
+
+/* the pins refused: those the system had reserved at the first call
+ * (later ones are LEDC's, which reserves the pins it drives, forever)
+ * and the application's
+ */
+static uint64_t pins_reserved(void)
+{
+	if (!reserved_ready) {
+		reserved_ready = 1;
+#if CONFIG_IDF_TARGET_ESP8266
+		reserved |= 0xfc0;	/* GPIO6-11: the flash */
+#else
+		for (int n = 0; n < GPIO_NUM_MAX; n++)
+			if (esp_gpio_is_reserved(1ULL << n))
+				reserved |= 1ULL << n;
+#endif
+	}
+	return reserved;
+}
+
+void ux_pin_reserve(uint64_t mask)
+{
+	reserved = pins_reserved() | mask;
+}
+
 int ux_pin_ok(int n)
 {
 	/* GPIO_IS_VALID_GPIO() shifts by n, undefined past 63 */
-	if (n < 0 || n >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(n))
-		return 0;
-#if CONFIG_IDF_TARGET_ESP8266
-	if (n >= 6 && n <= 11)
-		return 0;
-#endif
-	return 1;
+	return n >= 0 && n < GPIO_NUM_MAX && n < 64 && GPIO_IS_VALID_GPIO(n) &&
+	       !(pins_reserved() >> n & 1);
 }
 
 int ux_pin_out_ok(int n)
@@ -430,6 +457,22 @@ static adc_oneshot_unit_handle_t adc_unit[SOC_ADC_PERIPH_NUM];
 static adc_cali_handle_t adc_cali[SOC_ADC_PERIPH_NUM];
 static int adc_cali_tried[SOC_ADC_PERIPH_NUM];
 
+esp_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h)
+{
+	if (unit < 0 || unit >= SOC_ADC_PERIPH_NUM)
+		return ESP_ERR_INVALID_ARG;
+	if (!adc_unit[unit]) {
+		adc_oneshot_unit_init_cfg_t uc = { .unit_id = unit };
+
+		if (adc_oneshot_new_unit(&uc, &adc_unit[unit]) != ESP_OK) {
+			adc_unit[unit] = NULL;
+			return ESP_ERR_INVALID_STATE;
+		}
+	}
+	*h = adc_unit[unit];
+	return ESP_OK;
+}
+
 esp_err_t ux_adc(int n, int *mv)
 {
 	adc_oneshot_chan_cfg_t cc = {
@@ -440,21 +483,17 @@ esp_err_t ux_adc(int n, int *mv)
 	adc_channel_t ch;
 	int raw;
 
+	adc_oneshot_unit_handle_t h;
+
 	if (!ux_pin_ok(n) || adc_oneshot_io_to_channel(n, &unit, &ch) != ESP_OK)
 		return ESP_ERR_INVALID_ARG;
-	if (!adc_unit[unit]) {
-		adc_oneshot_unit_init_cfg_t uc = { .unit_id = unit };
-
-		if (adc_oneshot_new_unit(&uc, &adc_unit[unit]) != ESP_OK) {
-			adc_unit[unit] = NULL;
-			return ESP_ERR_INVALID_STATE;
-		}
-	}
+	if (ux_adc_unit(unit, &h) != ESP_OK)
+		return ESP_ERR_INVALID_STATE;
 	pwm_release(n);
 	outputs &= ~(1ULL << n);
-	adc_oneshot_config_channel(adc_unit[unit], ch, &cc);
+	adc_oneshot_config_channel(h, ch, &cc);
 	/* on the ESP32, Wi-Fi takes ADC2 */
-	if (adc_oneshot_read(adc_unit[unit], ch, &raw) != ESP_OK)
+	if (adc_oneshot_read(h, ch, &raw) != ESP_OK)
 		return ESP_ERR_INVALID_STATE;
 	if (!adc_cali_tried[unit]) {
 		adc_cali_tried[unit] = 1;

@@ -16,15 +16,25 @@
  *                          DHT checksum)
  *   ESP_ERR_NO_MEM         out of memory
  *
- * Pins are GPIO numbers. On the ESP8266, GPIO6-11 (the flash) are
- * refused. The calls that wait (ux_pulse, ux_count) poll the function
- * given to ux_set_break() and return early when it returns non-zero.
+ * Pins are GPIO numbers. Those the system uses are refused, even for
+ * reading (switching a pin to an input may be enough to break it): the
+ * flash and PSRAM pins (GPIO6-11, and 16-17 on an ESP32 WROVER), the
+ * ones taken by drivers before the first espux call (e.g. a backlight's
+ * LEDC), and those the application gives to ux_pin_reserve() (its
+ * display, SD card, buttons, console...).
+ *
+ * The calls that wait (ux_pulse, ux_count) poll the function given to
+ * ux_set_break() and return early when it returns non-zero.
  */
 #ifndef ESPUX_HW_H
 #define ESPUX_HW_H
 
+#include <stdint.h>
 #include "esp_err.h"
 #include "sdkconfig.h"
+#if !CONFIG_IDF_TARGET_ESP8266
+#include "esp_adc/adc_oneshot.h"
+#endif
 
 #if !CONFIG_IDF_TARGET_ESP8266
 #define UX_HAVE_PWM 1
@@ -37,7 +47,10 @@ enum ux_edge { UX_RISE, UX_FALL, UX_ANY };
 /* the function polled by long waits: non-zero stops them (e.g. ^C) */
 void ux_set_break(int (*fn)(void));
 
-/* GPIO n exists (and is not the flash) / may be an output */
+/* the pins of mask (bit n for GPIO n) refused from now on */
+void ux_pin_reserve(uint64_t mask);
+
+/* GPIO n exists and is not reserved / may also be an output */
 int ux_pin_ok(int n);
 int ux_pin_out_ok(int n);
 
@@ -77,6 +90,13 @@ esp_err_t ux_dht(int n, int type, int *t10, int *h10);
  * the ESP8266, n is 0 (TOUT, 0 to 1000 mV at the chip)
  */
 esp_err_t ux_adc(int n, int *mv);
+
+#if !CONFIG_IDF_TARGET_ESP8266
+/* the one-shot handle of ADC unit (ADC_UNIT_1...), shared with ux_adc():
+ * an application reading a joystick on ADC1 uses this one
+ */
+esp_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h);
+#endif
 
 #if UX_HAVE_PWM
 /* a square wave of freq Hz on pin n, high during duty % of the period;
