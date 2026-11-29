@@ -5,6 +5,13 @@
  * own, used directly. The calls also work on a network the application
  * set up itself (e32shell embedded in another firmware): they act on
  * the Wi-Fi driver and the default event loop, whoever started them.
+ *
+ * On the Wio Terminal (platform/wio/net_wio.cpp) the radio is the
+ * RTL8720DN's, driven by Seeed's rpcWiFi, whose sockets are lwIP's API
+ * too. There is no NVS: the network joined is remembered until reset,
+ * and no SNTP task: the clock is asked when an address comes (in
+ * ux_net_wait()), by ux_time_wait(), and again after an hour at these
+ * calls; it is the C library's (settimeofday()).
  */
 #ifndef ESPUX_NET_H
 #define ESPUX_NET_H
@@ -12,8 +19,12 @@
 #include <stdint.h>
 #include "espux.h"
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(UX_WIO)
 #define UX_HAVE_NET 1
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* NVS, where Wi-Fi keeps its settings and the network joined, and the
  * Bluetooth keyboard its pairing. When it is full or holds a newer
@@ -111,6 +122,10 @@ int ux_time_set(void);
 
 /* waits up to ms for the clock: UX_OK, UX_ETIMEOUT, UX_EINTR */
 ux_err_t ux_time_wait(long ms, ux_break_fn brk, void *arg);
+
+#ifdef __cplusplus
+}
+#endif
 #endif
 
 #endif

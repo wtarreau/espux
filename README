@@ -34,9 +34,9 @@ Principles
 
   - Two layers: lib/ is the portable code, which needs no hardware nor
     system (character set and fonts, URL and JSON encoding, PNG
-    writing); platform/esp/ and platform/unix/ are the drivers of each
-    platform, which may rely on lib/ (the Unix display is a framebuffer
-    saved as PNG).
+    writing); platform/esp/, platform/wio/ and platform/unix/ are the
+    drivers of each platform, which may rely on lib/ (the Unix display
+    is a framebuffer saved as PNG).
 
   - Safe by default: what the board uses (flash, PSRAM, display, SD
     card, console pins) is refused to the calls, so that a user typing
@@ -108,6 +108,9 @@ The headers, in include/:
     espux_console.h  the console on UART0 or USB            console_esp.c
     espux_net.h      NVS, the Wi-Fi station (or QEMU's      net_esp.c
                      Ethernet), its address, SNTP
+  Wio Terminal platform (platform/wio/, Seeed's Arduino core):
+    espux_net.h      the RTL8720DN's Wi-Fi station through  net_wio.cpp
+                     Seeed's rpcWiFi, SNTP over its UDP
 
     idf/espux/       the ESP-IDF / ESP8266_RTOS_SDK component and its
                      Kconfig (the "espux board" menu)

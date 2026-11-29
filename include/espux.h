@@ -4,8 +4,10 @@
  *
  * The headers do not depend on a build system: on ESP-IDF and
  * ESP8266_RTOS_SDK, ESP_PLATFORM is defined and sdkconfig.h tells the
- * chip; elsewhere (a Unix build of the application), the parts which
- * make sense there are plain C.
+ * chip; on the Wio Terminal (Seeed's Arduino core, SEEED_WIO_TERMINAL)
+ * the network is its RTL8720DN's (platform/wio/); elsewhere (a Unix
+ * build of the application), the parts which make sense there are plain
+ * C.
  */
 #ifndef ESPUX_H
 #define ESPUX_H
@@ -17,6 +19,8 @@
 #else
 #define UX_ESP_IDF 1        /* ESP-IDF 5.x: ESP32, S2, S3, C3, C6... */
 #endif
+#elif defined(SEEED_WIO_TERMINAL)
+#define UX_WIO 1            /* Wio Terminal: SAMD51 + RTL8720DN (rpcWiFi) */
 #endif
 
 /* the result of the calls which may fail: 0 or a negative code */

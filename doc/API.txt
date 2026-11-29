@@ -580,6 +580,17 @@ calls also act on a network the application set up itself (e32shell
 embedded in another firmware): they use the Wi-Fi driver and the default
 event loop, whoever started them.
 
+On the Wio Terminal (platform/wio/net_wio.cpp, an Arduino sketch's
+source, with Seeed's rpcWiFi and its FreeRTOS) the same calls drive the
+RTL8720DN, whose sockets are lwIP's API too (lwip_select() for select(),
+gethostbyname() but no getaddrinfo()). ux_nvs_init() and ux_net_init()
+do nothing, ux_wifi_need() is 0 (rpcWiFi takes its 54 kB at startup),
+ux_eth_qemu_start() is UX_ENOTSUP, the network joined is kept until
+reset only, and there is no SNTP task: the clock (the C library's,
+settimeofday()) is asked when an address comes (ux_net_wait()), by
+ux_time_wait() and ux_time_set(), and again an hour after the last
+answer at these calls.
+
     ux_err_t ux_nvs_init(int erase)
         NVS, where Wi-Fi keeps its settings and the Bluetooth keyboard
         its pairing. Full or of a newer format: erased if erase (the
