@@ -534,11 +534,24 @@ ux_err_t ux_kv_del(const char *ns, const char *key)
 	return r;
 }
 
+/* the line l (namespace of nl characters) is the first of its namespace
+ * in buf
+ */
+static int kv_first_ns(const char *buf, const char *l, int nl)
+{
+	const char *p;
+
+	for (p = buf; p < l; p += kv_len(p))
+		if (!strncmp(p, l, nl + 1))
+			return 0;
+	return 1;
+}
+
 int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
 {
 	static char copy[KV_MAX];
 	char key[16], *l;
-	int nl = strlen(ns), n = 0, kl;
+	int nl = ns ? strlen(ns) : 0, n = 0, kl;
 
 	/* a copy: cb() may read values meanwhile */
 	lock();
@@ -549,12 +562,20 @@ int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
 	strcpy(copy, kv);
 	unlock();
 	for (l = copy; *l; l += kv_len(l)) {
-		if (!kv_match(l, ns, NULL))
-			continue;
-		kl = strcspn(l + nl + 1, "=\n");
-		if (kl > 15)
-			continue;
-		memcpy(key, l + nl + 1, kl);
+		if (!ns) {
+			/* each namespace once */
+			kl = strcspn(l, "/\n");
+			if (l[kl] != '/' || kl > 15 || !kv_first_ns(copy, l, kl))
+				continue;
+			memcpy(key, l, kl);
+		} else {
+			if (!kv_match(l, ns, NULL))
+				continue;
+			kl = strcspn(l + nl + 1, "=\n");
+			if (kl > 15)
+				continue;
+			memcpy(key, l + nl + 1, kl);
+		}
 		key[kl] = 0;
 		n++;
 		if (cb(arg, key))

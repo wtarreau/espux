@@ -404,8 +404,20 @@ static int kv_count(void *arg, const char *key)
 	return 0;
 }
 
+/* the names joined by spaces */
+static int kv_cat(void *arg, const char *name)
+{
+	char *s = arg;
+
+	if (*s)
+		strcat(s, " ");
+	strcat(s, name);
+	return 0;
+}
+
 static void kv_checks(void)
 {
+	char ns[64] = "";
 	char b[16];
 	int n = 0;
 
@@ -422,6 +434,9 @@ static void kv_checks(void)
 	check("kv ns", b, ux_kv_get("ab", "k", b, sizeof(b)) == UX_OK ? (int)strlen(b) : -1, "other");
 	ux_kv_list("a", kv_count, &n);
 	check("kv list", "", n == 2 ? 0 : -1, "");
+	/* each namespace once, in the file's order */
+	n = ux_kv_list(NULL, kv_cat, ns);
+	check("kv list ns", ns, n == 2 ? (int)strlen(ns) : -1, "a ab");
 	check("kv del", "", ux_kv_del("a", "k") == UX_OK && ux_kv_del("a", "k") == UX_ENOENT ? 0 : -1, "");
 	check("kv del ns", "", ux_kv_del("a", NULL) == UX_OK &&
 	      ux_kv_get("a", "kk", b, sizeof(b)) == UX_ENOENT &&

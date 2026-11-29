@@ -89,7 +89,8 @@ ux_err_t ux_kv_set(const char *ns, const char *key, const char *val);
 ux_err_t ux_kv_del(const char *ns, const char *key);
 
 /* cb() called with each key of ns (in no given order) until it returns
- * non-zero: the number of keys seen, or UX_EIO
+ * non-zero: the number of keys seen, or UX_EIO. With ns NULL, cb() gets
+ * each namespace holding strings instead, once.
  */
 int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg);
 

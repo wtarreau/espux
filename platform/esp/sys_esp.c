@@ -199,6 +199,40 @@ ux_err_t ux_kv_del(const char *ns, const char *key)
 	return e == ESP_OK ? UX_OK : e == ESP_ERR_NVS_NOT_FOUND ? UX_ENOENT : UX_EIO;
 }
 
+/* the entry (a string) is the first of its namespace: what a search in
+ * that namespace alone finds first, as both walk the pages in order
+ */
+static int kv_first_ns(const nvs_entry_info_t *info)
+{
+	nvs_entry_info_t f;
+	nvs_iterator_t it;
+	int r = 0;
+
+#if UX_ESP_IDF
+	if (nvs_entry_find(NVS_DEFAULT_PART_NAME, info->namespace_name, NVS_TYPE_STR, &it) !=
+	    ESP_OK)
+		return 0;
+#else
+	it = nvs_entry_find(NVS_DEFAULT_PART_NAME, info->namespace_name, NVS_TYPE_STR);
+	if (!it)
+		return 0;
+#endif
+	nvs_entry_info(it, &f);
+	r = !strcmp(f.key, info->key);
+	nvs_release_iterator(it);
+	return r;
+}
+
+/* the key, or with ns NULL the namespace (once, at its first string) */
+static int kv_entry(const char *ns, nvs_entry_info_t *info,
+		    int (*cb)(void *arg, const char *key), void *arg, int *n)
+{
+	if (!ns && !kv_first_ns(info))
+		return 0;
+	(*n)++;
+	return cb(arg, ns ? info->key : info->namespace_name);
+}
+
 int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
 {
 	nvs_entry_info_t info;
@@ -213,16 +247,14 @@ int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
 
 	for (; e == ESP_OK; e = nvs_entry_next(&it)) {
 		nvs_entry_info(it, &info);
-		n++;
-		if (cb(arg, info.key))
+		if (kv_entry(ns, &info, cb, arg, &n))
 			break;
 	}
 #else
 	for (it = nvs_entry_find(NVS_DEFAULT_PART_NAME, ns, NVS_TYPE_STR); it;
 	     it = nvs_entry_next(it)) {
 		nvs_entry_info(it, &info);
-		n++;
-		if (cb(arg, info.key))
+		if (kv_entry(ns, &info, cb, arg, &n))
 			break;
 	}
 #endif

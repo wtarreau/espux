@@ -228,7 +228,10 @@ sys_rp2040.cpp).
     int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key),
                    void *arg)
         cb() called with each key of ns, in no given order, until it
-        returns non-zero: the number of keys seen, or UX_EIO.
+        returns non-zero: the number of keys seen, or UX_EIO. With ns
+        NULL, cb() gets each namespace holding strings instead, once
+        (on ESP, other components' namespaces of numbers or blobs are
+        left out).
 
 espux_rtos.h includes FreeRTOS's task, semaphore, queue and timer
 headers from where each platform has them. UX_STACK(bytes) is the
