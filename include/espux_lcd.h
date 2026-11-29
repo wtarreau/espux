@@ -11,12 +11,19 @@
 #include <stdint.h>
 #include "espux.h"
 
-#if UX_ESP_IDF
+/* also on the Wio Terminal (platform/wio/lcd_wio.cpp, over TFT_eSPI):
+ * the configuration is ignored there, and the colors are in the CPU's
+ * byte order
+ */
+#if UX_ESP_IDF || UX_WIO
 #define UX_HAVE_LCD 1
 
 #define UX_LCD_W 320
 #define UX_LCD_H 240
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 struct ux_lcd_cfg {
 	int cs, dc;              /* chip select, data/command */
 	int bl;                  /* backlight, -1 if none */
@@ -65,6 +72,8 @@ ux_err_t ux_lcd_draw_indexed(int x, int y, int w, int h, const uint8_t *fb, int 
 
 /* w x h pixels, RGB565 in the order sent, row after row */
 ux_err_t ux_lcd_draw(int x, int y, int w, int h, const uint16_t *px);
+#ifdef __cplusplus
+}
 #endif
-
+#endif
 #endif

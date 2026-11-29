@@ -2,13 +2,20 @@
 /*
  * espux - storage: the file system of the internal flash, and the SD
  * card, both as VFS mounts which the application's POSIX file calls use.
+ * On the Wio Terminal, the 4 MB QSPI flash and the microSD card, both
+ * FAT, through espux_fs.h's calls (the same as POSIX's elsewhere): the
+ * labels, max_files and the card's settings are ignored there, the card
+ * is mounted by ux_sd_check() or the first file call below its path.
  */
 #ifndef ESPUX_STORAGE_H
 #define ESPUX_STORAGE_H
 
 #include "espux.h"
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(UX_WIO)
+#ifdef __cplusplus
+extern "C" {
+#endif
 /* mounts the file system of the flash partition label (e.g. "storage")
  * at path (e.g. "/f"), formatted if it cannot be mounted (a blank flash):
  * LittleFS on ESP-IDF, with directories, SPIFFS on the ESP8266, with flat
@@ -24,10 +31,16 @@ ux_err_t ux_flash_info(const char *label, long *total_kb, long *used_kb);
 
 /* 1 when the flash's file system has no directories (SPIFFS) */
 int ux_flash_flat(void);
+#ifdef __cplusplus
+}
+#endif
 #endif
 
-#if UX_ESP_IDF
+#if UX_ESP_IDF || UX_WIO
 #define UX_HAVE_SD 1
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* An SD card (FAT, long names) which may be removed, inserted or swapped
  * between two uses: ux_sd_check() mounts what is in the slot, and before
@@ -83,6 +96,9 @@ ux_err_t ux_sd_info(struct ux_sd_info *i);
 
 /* the size and use in kB of the FAT file system mounted */
 ux_err_t ux_sd_df(long *total_kb, long *used_kb);
+#ifdef __cplusplus
+}
+#endif
 #endif
 
 #endif

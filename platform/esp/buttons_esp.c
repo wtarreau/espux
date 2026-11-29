@@ -12,7 +12,7 @@
 #include "esp_adc/adc_oneshot.h"
 
 /* the buttons on GPIOs, all active low; the cross is on the ADC */
-static const int8_t pins[UX_BTN_NUM] = { -1, -1, -1, -1, 32, 33, 27, 39, 13, 0 };
+static const int8_t pins[UX_BTN_NUM] = { -1, -1, -1, -1, 32, 33, 27, 39, 13, 0, -1, -1 };
 
 static adc_oneshot_unit_handle_t adc;
 

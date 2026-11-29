@@ -2,14 +2,18 @@
 /*
  * espux - the serial console: UART0, or the USB Serial/JTAG port of the
  * chips which have one, read and written byte streams without any
- * conversion (no CR added).
+ * conversion (no CR added). On the Wio Terminal, UX_CON_USB is its USB
+ * port, UX_CON_UART the UART of its header (platform/wio/console_wio.cpp).
  */
 #ifndef ESPUX_CONSOLE_H
 #define ESPUX_CONSOLE_H
 
 #include "espux.h"
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(UX_WIO)
+#ifdef __cplusplus
+extern "C" {
+#endif
 enum ux_console { UX_CON_UART, UX_CON_USB };
 
 /* the console on UART0 at baud (8N1), with rx_buf bytes of input buffer
@@ -34,6 +38,9 @@ long ux_console_speed(void);
 
 /* changes it (300 to 5000000) once what is pending is sent */
 ux_err_t ux_console_set_speed(long baud);
+#ifdef __cplusplus
+}
+#endif
 #endif
 
 #endif
