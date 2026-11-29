@@ -15,6 +15,8 @@
 #if CONFIG_IDF_TARGET_ESP8266
 #include "rom/ets_sys.h"
 #include "driver/adc.h"
+#include "driver/i2c.h"
+#include "driver/pwm.h"
 #else
 #include "esp_rom_sys.h"
 #include "esp_rom_gpio.h"
@@ -676,7 +678,7 @@ ux_err_t ux_adc(int n, int *mv)
 
 /* ---- PWM (LEDC, low speed mode) ---- */
 
-#if UX_HAVE_PWM
+#if UX_HAVE_PWM && !CONFIG_IDF_TARGET_ESP8266
 #define PWM_CH  SOC_LEDC_CHANNEL_NUM
 #define PWM_TIM 4                       /* LEDC timers on all chips */
 
@@ -790,11 +792,113 @@ ux_err_t ux_pwm(int n, unsigned long freq, float duty)
 	take();
 	return give(pwm_set(n, freq, duty));
 }
+
+#elif UX_HAVE_PWM
+/* ESP8266: the SDK's PWM toggles up to 8 pins from a timer interrupt,
+ * all with the same period, and takes its pins once at pwm_init(): a
+ * pin added or removed restarts it with the new list.
+ */
+#define PWM_CH 8
+
+static uint32_t pwm_pins[PWM_CH], pwm_duty[PWM_CH];    /* duty in us */
+static int pwm_n, pwm_on;
+static uint32_t pwm_period;                             /* us */
+
+void ux_pwm_reserve_first(void)
+{
+	/* no LEDC there: nothing to keep */
+}
+
+/* the PWM restarted over pwm_pins[], or stopped if none */
+static ux_err_t pwm_restart(void)
+{
+	esp_log_level_set("pwm", ESP_LOG_WARN);
+	if (pwm_on)
+		pwm_deinit();
+	pwm_on = 0;
+	if (!pwm_n)
+		return UX_OK;
+	if (pwm_init(pwm_period, pwm_duty, pwm_n, pwm_pins) != ESP_OK)
+		return UX_ENOMEM;
+	pwm_on = 1;
+	return pwm_start() == ESP_OK ? UX_OK : UX_EIO;
+}
+
+static int pwm_find(int n)
+{
+	int ch;
+
+	for (ch = 0; ch < pwm_n && pwm_pins[ch] != (uint32_t)n; ch++)
+		;
+	return ch < pwm_n ? ch : -1;
+}
+
+/* the pin's channel given back (the pin left as it is), the others
+ * restarted without it
+ */
+static void pwm_release(int n)
+{
+	int ch = pwm_find(n);
+
+	if (ch < 0)
+		return;
+	pwm_n--;
+	pwm_pins[ch] = pwm_pins[pwm_n];
+	pwm_duty[ch] = pwm_duty[pwm_n];
+	pwm_restart();
+}
+
+static ux_err_t pwm_set(int n, unsigned long freq, float duty)
+{
+	uint32_t period;
+	int ch;
+
+	/* GPIO16 is not on the GPIO output register the interrupt drives;
+	 * periods under 20 us are not kept by the SDK
+	 */
+	if (!ux_pin_out_ok(n) || n == 16 || freq > 50000 || duty < 0 || duty > 100)
+		return UX_EINVAL;
+	if (!freq) {
+		pwm_release(n);
+		outputs &= ~(1ULL << n);
+		pad_gpio(n);
+		return UX_OK;
+	}
+	period = 1000000UL / freq;
+	ch = pwm_find(n);
+	/* one frequency for all: another pin running keeps its own */
+	if (pwm_n && period != pwm_period && !(pwm_n == 1 && ch == 0))
+		return UX_EBUSY;
+	if (ch >= 0 && period == pwm_period) {
+		/* only the duty changes: no restart, no glitch on the others */
+		pwm_duty[ch] = (uint32_t)(duty * period / 100 + 0.5f);
+		if (pwm_set_duty(ch, pwm_duty[ch]) != ESP_OK || pwm_start() != ESP_OK)
+			return UX_EIO;
+		return UX_OK;
+	}
+	if (ch < 0) {
+		if (pwm_n == PWM_CH)
+			return UX_EBUSY;
+		outputs &= ~(1ULL << n);
+		pad_gpio(n);
+		ch = pwm_n++;
+		pwm_pins[ch] = n;
+	}
+	pwm_period = period;
+	pwm_duty[ch] = (uint32_t)(duty * period / 100 + 0.5f);
+	return pwm_restart();
+}
+
+ux_err_t ux_pwm(int n, unsigned long freq, float duty)
+{
+	take();
+	return give(pwm_set(n, freq, duty));
+}
 #endif
 
 /* ---- I2C ---- */
 
-#if UX_HAVE_I2C
+#if UX_HAVE_I2C && !CONFIG_IDF_TARGET_ESP8266
 static i2c_master_bus_handle_t i2c_bus;
 static int i2c_sda, i2c_scl;
 static long i2c_hz;
@@ -901,5 +1005,136 @@ ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
 		e = i2c_master_transmit(dev, w, wn, 200);
 	i2c_master_bus_rm_device(dev);
 	return give(e == ESP_OK ? UX_OK : UX_EIO);
+}
+
+#elif UX_HAVE_I2C
+/* ESP8266: the SDK's software master on any two pins. It runs a whole
+ * transfer with the interrupts masked, at its own pace (about 100 kHz,
+ * hz is only remembered): callers keep transfers short.
+ */
+static int i2c_sda = -1, i2c_scl = -1;
+static long i2c_hz;
+
+static void i2c_close(void)
+{
+	if (i2c_sda >= 0)
+		i2c_driver_delete(I2C_NUM_0);
+	i2c_sda = i2c_scl = -1;
+}
+
+void ux_i2c_close(void)
+{
+	take();
+	i2c_close();
+	give(UX_OK);
+}
+
+static ux_err_t i2c_open(int sda, int scl, long hz)
+{
+	i2c_config_t cf = {
+		.mode = I2C_MODE_MASTER,
+		.sda_pullup_en = GPIO_PULLUP_ENABLE,
+		.scl_pullup_en = GPIO_PULLUP_ENABLE,
+		.clk_stretch_tick = 300,        /* the SDK's example's */
+	};
+
+	/* GPIO16 has no open drain output */
+	if (!ux_pin_out_ok(sda) || !ux_pin_out_ok(scl) || sda == scl || sda == 16 || scl == 16 ||
+	    hz < 1000 || hz > 1000000)
+		return UX_EINVAL;
+	i2c_close();
+	pin_take(sda);
+	pin_take(scl);
+	cf.sda_io_num = sda;
+	cf.scl_io_num = scl;
+	if (i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER) != ESP_OK)
+		return UX_ENOMEM;
+	if (i2c_param_config(I2C_NUM_0, &cf) != ESP_OK) {
+		i2c_driver_delete(I2C_NUM_0);
+		return UX_EINVAL;
+	}
+	i2c_sda = sda;
+	i2c_scl = scl;
+	i2c_hz = hz;
+	return UX_OK;
+}
+
+ux_err_t ux_i2c_open(int sda, int scl, long hz)
+{
+	take();
+	return give(i2c_open(sda, scl, hz));
+}
+
+int ux_i2c_info(int *sda, int *scl, long *hz)
+{
+	int r = 0;
+
+	take();
+	if (i2c_sda >= 0) {
+		*sda = i2c_sda;
+		*scl = i2c_scl;
+		*hz = i2c_hz;
+		r = 1;
+	}
+	give(UX_OK);
+	return r;
+}
+
+/* the commands of a transfer, then run: the address and w acknowledged,
+ * a repeated start before reading r, the last byte read not
+ * acknowledged; a probe is the address alone
+ */
+static ux_err_t i2c_run(int addr, const void *w, int wn, void *r, int rn)
+{
+	i2c_cmd_handle_t cmd;
+	esp_err_t e = ESP_OK;
+
+	if (i2c_sda < 0)
+		return UX_EBUSY;
+	cmd = i2c_cmd_link_create();
+	if (!cmd)
+		return UX_ENOMEM;
+	if (wn || !rn) {
+		e |= i2c_master_start(cmd);
+		e |= i2c_master_write_byte(cmd, addr << 1 | I2C_MASTER_WRITE, true);
+		if (wn)
+			e |= i2c_master_write(cmd, (uint8_t *)w, wn, true);
+	}
+	if (rn) {
+		e |= i2c_master_start(cmd);
+		e |= i2c_master_write_byte(cmd, addr << 1 | I2C_MASTER_READ, true);
+		e |= i2c_master_read(cmd, r, rn, I2C_MASTER_LAST_NACK);
+	}
+	e |= i2c_master_stop(cmd);
+	if (e == ESP_OK)
+		e = i2c_master_cmd_begin(I2C_NUM_0, cmd, pdMS_TO_TICKS(200));
+	else
+		e = ESP_ERR_NO_MEM;
+	i2c_cmd_link_delete(cmd);
+	if (e == ESP_OK)
+		return UX_OK;
+	/* the failed transfer leaves the bus as it was: a stop releases it */
+	if (e != ESP_ERR_NO_MEM && (cmd = i2c_cmd_link_create())) {
+		i2c_master_stop(cmd);
+		i2c_master_cmd_begin(I2C_NUM_0, cmd, pdMS_TO_TICKS(200));
+		i2c_cmd_link_delete(cmd);
+	}
+	return e == ESP_ERR_NO_MEM ? UX_ENOMEM : UX_EIO;
+}
+
+ux_err_t ux_i2c_probe(int addr)
+{
+	if (addr < 0 || addr > 0x7f)
+		return UX_EINVAL;
+	take();
+	return give(i2c_run(addr, NULL, 0, NULL, 0));
+}
+
+ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
+{
+	if (addr < 0 || addr > 0x7f || wn < 0 || rn < 0 || (!wn && !rn))
+		return UX_EINVAL;
+	take();
+	return give(i2c_run(addr, w, wn, r, rn));
 }
 #endif

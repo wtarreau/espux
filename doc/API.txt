@@ -127,7 +127,8 @@ PWM, I2C, DHT and ADC take the pin over from the others.
         first use and shared with ux_adc(): an application reading a
         joystick uses it rather than its own, which would take the unit.
 
-PWM (UX_HAVE_PWM: not on ESP8266), on the LEDC in low speed mode:
+PWM (UX_HAVE_PWM), on the LEDC in low speed mode (ESP8266: the SDK's
+PWM, see below):
 
     ux_err_t ux_pwm(int n, unsigned long freq, float duty)
         A square wave of freq Hz (up to 40 MHz), high during duty % of
@@ -136,12 +137,21 @@ PWM (UX_HAVE_PWM: not on ESP8266), on the LEDC in low speed mode:
         the finest the 80 MHz clock allows, up to 13 bits. freq 0 stops
         it and gives the pin back as an input. A duty in us is
         us * freq / 10000 %.
+        ESP8266: the SDK's PWM, toggling the pins from a timer
+        interrupt with one period for all: up to 8 pins (not GPIO16),
+        1 to 50000 Hz, the duty in steps of 1 us (5000 steps at 200
+        Hz). Another frequency is UX_EBUSY while other pins run; a pin
+        added or removed restarts the others (a short glitch), a duty
+        changed does not.
 
     void ux_pwm_reserve_first(void)
         Keeps LEDC timer 0 and channel 0 for the application (a
-        backlight), before any ux_pwm().
+        backlight), before any ux_pwm(). Nothing on the ESP8266.
 
-I2C (UX_HAVE_I2C: not on ESP8266), with the i2c_master driver:
+I2C (UX_HAVE_I2C), with the i2c_master driver (ESP8266: the SDK's
+software master, about 100 kHz whatever hz, not on GPIO16; each
+transfer runs with the interrupts masked, so that a long one delays
+Wi-Fi: keep them to a few dozen bytes):
 
     ux_err_t ux_i2c_open(int sda, int scl, long hz)
         The bus on these pins with the internal pull-ups (external ones

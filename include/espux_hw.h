@@ -9,7 +9,7 @@
  *   UX_EINVAL    bad pin or value, a reserved pin
  *   UX_EBUSY     resource not set up or busy (I2C bus not opened, ADC2
  *                taken by Wi-Fi, no PWM timer left...)
- *   UX_ENOTSUP   not on this chip (PWM and I2C on ESP8266)
+ *   UX_ENOTSUP   not on this chip
  *   UX_ETIMEOUT  a device did not answer at all (DHT)
  *   UX_EIO       a device answered wrong or not (I2C NACK, DHT checksum)
  *   UX_ENOMEM    out of memory
@@ -36,6 +36,26 @@
 #include "esp_adc/adc_oneshot.h"
 #define UX_HAVE_PWM 1
 #define UX_HAVE_I2C 1
+#endif
+
+/* the ESP8266: the SDK's software I2C master and its PWM, one frequency
+ * for all pins
+ */
+#if UX_ESP8266
+#define UX_HAVE_PWM 1
+#define UX_HAVE_I2C 1
+#endif
+
+/* the Wio Terminal (platform/wio/hw_wio.cpp): Arduino pin numbers, I2C
+ * on the core's two buses only (46, 45 and 78, 77)
+ */
+#if UX_WIO
+#define UX_HAVE_PWM 1
+#define UX_HAVE_I2C 1
+#endif
+
+#ifdef __cplusplus
+extern "C" {
 #endif
 
 enum ux_mode { UX_IN, UX_OUT, UX_OD, UX_UP, UX_DOWN, UX_FLOAT };
@@ -115,19 +135,23 @@ ux_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h);
 #if UX_HAVE_PWM
 /* a square wave of freq Hz on pin n, high during duty % of the period;
  * freq 0 stops it and gives the pin back as an input. Pins share up to
- * 4 timers (one per frequency).
+ * 4 timers (one per frequency). ESP8266: up to 8 pins (not GPIO16) at
+ * one frequency (1 to 50000 Hz), duty in microseconds; another
+ * frequency is UX_EBUSY while other pins run.
  */
 ux_err_t ux_pwm(int n, unsigned long freq, float duty);
 
 /* keeps the first LEDC timer and channel for the application (e.g. a
- * display's backlight), before any ux_pwm()
+ * display's backlight), before any ux_pwm(); nothing on the ESP8266
  */
 void ux_pwm_reserve_first(void);
 #endif
 
 #if UX_HAVE_I2C
 /* the I2C bus on these pins with the internal pull-ups, at hz (1000 to
- * 1000000); ux_i2c_close() frees them; ux_i2c_info() returns 0 if closed
+ * 1000000); ux_i2c_close() frees them; ux_i2c_info() returns 0 if closed.
+ * ESP8266: a software master (not GPIO16) at about 100 kHz whatever hz,
+ * running each transfer with the interrupts masked: keep them short.
  */
 ux_err_t ux_i2c_open(int sda, int scl, long hz);
 void ux_i2c_close(void);
@@ -140,6 +164,10 @@ ux_err_t ux_i2c_probe(int addr);
  * 0), with a repeated start between both
  */
 ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn);
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif
