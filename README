@@ -38,6 +38,9 @@ Principles
     drivers of each platform, which may rely on lib/ (the Unix display
     is a framebuffer saved as PNG).
 
+  - Network socket APIs for lwIP in net/lwip/ that depends on the
+    platform's network layer (optional).
+
   - Chip drivers in drivers/: a device behind a bus (an I2C OLED) is
     neither portable code without hardware (lib/) nor a platform's
     driver, since it only needs espux's bus calls, which every platform
