@@ -301,6 +301,54 @@ Fonts: espux_font.h
         tools/mkfont.py.
 
 
+Graphics: espux_gfx.h
+---------------------
+
+Drawing in a framebuffer of palette indexes (bpp 4: two pixels per
+byte, the left one in the high nibble; or 8), from ebasic's graphics.
+The area changed since the last flush is kept per band of rows and
+given to the application's function as a few rectangles (a display:
+ux_lcd_draw_indexed()); or the framebuffer is saved as PNG.
+
+    ux_err_t ux_fb_init(struct ux_fb *f, void *px, int w, int h,
+                        int bpp, uint32_t *pal,
+                        void (*flush)(void *arg, int x, int y, int w,
+                                      int h), void *arg)
+    long ux_fb_size(int w, int h, int bpp)
+        f set up over px (ux_fb_size() bytes) with the 1 << bpp colors
+        of pal (0xRRGGBB, the application's array); nothing cleared.
+
+    void ux_fb_palette_default(struct ux_fb *f)
+    int ux_fb_rgb(const struct ux_fb *f, uint32_t rgb)
+        The 16 CGA colors, then (8 bpp) 64 colors of 4 levels per
+        component / the index of the color nearest to rgb.
+
+    void ux_fb_flush(struct ux_fb *f)
+    void ux_fb_dirty(struct ux_fb *f, int x0, int y0, int x1, int y1)
+        The changed area to f->flush, then forgotten / a rectangle
+        changed by writing f->px directly.
+
+    ux_gfx_pset(f, x, y, c), ux_gfx_get(f, x, y)
+        A pixel set, clipped / its color, -1 outside (inline).
+
+    ux_gfx_line(f, x0, y0, x1, y1, c), ux_gfx_box(...), ux_gfx_boxf(...)
+    ux_gfx_circle(f, x, y, r, c)
+        A line, the outline of a box, a filled box, a circle.
+
+    ux_err_t ux_gfx_paint(f, x, y, c, border, int16_t *stack, int n)
+        Fills with c from x,y the pixels neither of color border nor c;
+        the seeds go in the application's stack of n int16_t (a few
+        hundred suit most shapes), UX_ENOMEM if too small.
+
+    void ux_gfx_char(f, x, y, ch, fh, scale, fg, bg)
+    int ux_gfx_text(f, x, y, const char *s, int n, int utf8, fh, scale,
+                    fg, bg)
+        CP437 character ch / n bytes of text (CP437, or UTF-8 and
+        Latin-1 if utf8) with the 8x8 or 8x16 font (fh), scale x scale
+        pixels per dot, bg < 0 transparent; the text returns the x after
+        it.
+
+
 URL encoding: espux_url.h
 -------------------------
 

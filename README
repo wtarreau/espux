@@ -85,6 +85,9 @@ The headers, in include/:
     espux_url.h      URL encoding                           url.c
     espux_json.h     a value picked from JSON by its path,  json.c
                      strings encoded for JSON
+    espux_gfx.h      drawing in a framebuffer: lines,       gfx_fb.c
+                     boxes, circles, painting, scaled text,
+                     the changed area flushed
     espux_png.h      a framebuffer of palette indexes as    png.c
                      PNG (and to a file descriptor on Unix:
                      platform/unix/png_fd.c)
@@ -114,10 +117,8 @@ Users: ebasic and e32shell, in their "espux" branches for now. Both
 have no drivers left: their ESP ports are their user interface over
 espux (commands, statements, messages).
 
-Planned: the graphics of ebasic (lines, boxes, circles, painting, text
-with the fonts, scaled) and its LCD console in lib/, drawing in a
-framebuffer which the display driver sends, or which is saved as PNG;
-the HTTP client, and a small HTTP file server.
+Planned: ebasic's LCD console (a VT100 terminal drawn in a framebuffer)
+in lib/; the HTTP client, and a small HTTP file server.
 
 
 License

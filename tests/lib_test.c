@@ -8,6 +8,7 @@
 #include "espux_json.h"
 #include "espux_png.h"
 #include "espux_cp437.h"
+#include "espux_gfx.h"
 
 static int fails;
 
@@ -101,6 +102,47 @@ int main(int argc, char **argv)
 			fails++;
 		}
 		close(fd);
+	}
+	{
+		/* graphics in a 64x32 framebuffer, at both depths */
+		static uint8_t px[64 * 32];
+		static uint32_t gp[256];
+		static int16_t stk[256];
+		int fl[4] = { 0 }, bpp, x, y, cnt;
+		struct ux_fb f;
+
+		for (bpp = 4; bpp <= 8; bpp += 4) {
+			memset(px, 0, sizeof(px));
+			ux_fb_init(&f, px, 64, 32, bpp, gp, NULL, NULL);
+			ux_fb_palette_default(&f);
+			if (ux_fb_rgb(&f, 0xff5555) != 12 || ux_fb_rgb(&f, 0xfefefe) != 15) {
+				printf("FAIL fb_rgb %d\n", bpp);
+				fails++;
+			}
+			ux_gfx_box(&f, 2, 2, 20, 20, 15);
+			if (ux_gfx_paint(&f, 10, 10, 4, 15, stk, 256) != UX_OK)
+				fails++, printf("FAIL paint\n");
+			for (cnt = 0, y = 0; y < 32; y++)
+				for (x = 0; x < 64; x++)
+					cnt += ux_gfx_get(&f, x, y) == 4;
+			if (cnt != 17 * 17)
+				fails++, printf("FAIL paint area %d (%d bpp)\n", cnt, bpp);
+			ux_gfx_circle(&f, 40, 16, 10, 2);
+			if (ux_gfx_get(&f, 50, 16) != 2 || ux_gfx_get(&f, 40, 6) != 2 || ux_gfx_get(&f, 40, 16) != 0)
+				fails++, printf("FAIL circle\n");
+			ux_gfx_line(&f, 0, 31, 63, 0, 9);
+			if (ux_gfx_get(&f, 0, 31) != 9 || ux_gfx_get(&f, 63, 0) != 9)
+				fails++, printf("FAIL line\n");
+			/* 'A' of the 8x8 font at x 2: the top row 0x30 */
+			x = ux_gfx_text(&f, 2, 22, "A\xc3\xa9", 3, 1, 8, 1, 14, -1);
+			if (x != 18 || ux_gfx_get(&f, 4, 22) != 14 || ux_gfx_get(&f, 2, 22) == 14)
+				fails++, printf("FAIL text %d\n", x);
+			ux_gfx_pset(&f, -1, 5, 3);
+			ux_gfx_pset(&f, 64, 5, 3);
+			if (ux_gfx_get(&f, 64, 5) != -1)
+				fails++, printf("FAIL clip\n");
+		}
+		(void)fl;
 	}
 	printf(fails ? "%d FAILED\n" : "all OK\n", fails);
 	return !!fails;
