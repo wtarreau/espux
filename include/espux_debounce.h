@@ -7,9 +7,13 @@
  * application calls ux_deb_poll() often enough (every 10 ms or so) with
  * the pin's level and the time, from its own loop or timer.
  *
- * With the default timings, a press is seen once the level was stable
- * for 50 ms, "long" comes 1 s after the press, then "repeat" every
- * 200 ms until the release.
+ * A press is seen at the first poll finding the button down, however
+ * short: bounces and quick taps all count, since the contacts only
+ * bounce once pressed. The release needs the button up for 30 ms at
+ * least, so that bounces do not make a second press. "long" comes 1 s
+ * after the press, then "repeat" every 200 ms until the release. A tap
+ * shorter than the polls can still fall between two: ux_pin_latch()
+ * catches it, see espux_hw.h.
  */
 #ifndef ESPUX_DEBOUNCE_H
 #define ESPUX_DEBOUNCE_H
@@ -30,7 +34,7 @@ enum ux_deb_event {
 struct ux_deb {
 	/* settings, from ux_deb_init(), which may be changed afterwards */
 	int active;             /* the level when pressed (0: to ground) */
-	unsigned stable_ms;     /* the level must stay that long (50) */
+	unsigned stable_ms;     /* released that long to count (30) */
 	unsigned long_ms;       /* from the press to LONG (1000) */
 	unsigned repeat_ms;     /* between REPEATs, 0: none (200) */
 
@@ -38,7 +42,7 @@ struct ux_deb {
 	int raw;                /* the last level read */
 	int down;               /* the debounced state: 1 pressed */
 	int held;               /* LONG was sent */
-	unsigned long t_raw;    /* when raw last changed */
+	unsigned long t_raw;    /* when last seen pressed */
 	unsigned long t_next;   /* when the next LONG or REPEAT is due */
 };
 

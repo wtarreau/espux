@@ -623,11 +623,16 @@ the application reads the pin and calls, every 10 ms or so,
 
 active is the level when pressed (0 for a button to the ground with a
 pull-up), now milliseconds of any clock (it may wrap). Each call gives
-one event: UX_DEB_PRESS once the level was stable for stable_ms (50),
-UX_DEB_LONG long_ms (1000) after the press, then UX_DEB_REPEAT every
-repeat_ms (200; 0: none) while held, and at the release
-UX_DEB_RELEASE after a short press or UX_DEB_STOP after UX_DEB_LONG,
-so that a release always means a short press. The timings are fields
+one event: UX_DEB_PRESS at the first poll finding the button down,
+however briefly (bounces only happen once pressed, so a quick tap is
+never mistaken), UX_DEB_LONG long_ms (1000) after the press, then
+UX_DEB_REPEAT every repeat_ms (200; 0: none) while held, and at the
+release UX_DEB_RELEASE after a short press or UX_DEB_STOP after
+UX_DEB_LONG, so that a release always means a short press. The
+release needs the button up for stable_ms (30): taps closer than that
+make one press. A tap shorter than the polls may fall between two of
+them: give the debouncer the pressed level when ux_pin_latched() says
+an edge came (see the pins above). The timings are fields
 of struct ux_deb, which may be changed after ux_deb_init(). The names
 are "press", "release", "long", "repeat" and "stop".
 

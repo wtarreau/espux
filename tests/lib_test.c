@@ -448,16 +448,23 @@ static void deb_checks(void)
 {
 	char l[400];
 
-	/* bounces shorter than 50 ms are ignored */
-	deb_run("deb bounce", "1101011111", 200, "");
-	/* a short press: seen after 50 ms of stable 0 */
-	deb_run("deb short", "1110000000000001111111", 200, "press release");
-	/* a bouncy press and release */
+	/* nothing pressed, nothing seen */
+	deb_run("deb idle", "1111111111", 200, "");
+	/* a tap seen by one poll counts: pressed at once, released after
+	 * 30 ms up
+	 */
+	deb_run("deb tap", "1101111111", 200, "press release");
+	/* 20 ms up: not released yet */
+	deb_run("deb tap at", "1011", 200, "press");
+	/* bounces at the press and the release: one press */
 	deb_run("deb bouncy", "11010000000000100111111111", 200, "press release");
+	/* up for 20 ms between two taps: one press; for 30 ms: two */
+	deb_run("deb join", "1011011111", 200, "press release");
+	deb_run("deb two", "10111011111", 200, "press release press release");
 	/* 1 s held: long, then repeats every 200 ms, released: stop */
 	memset(l, '0', 160);
 	memcpy(l + 160, "11111111", 9);
-	deb_run("deb long", l, 200, "press long repeat repeat stop");
+	deb_run("deb long", l, 200, "press long repeat repeat repeat stop");
 	/* no repeat */
 	deb_run("deb norepeat", l, 0, "press long stop");
 }

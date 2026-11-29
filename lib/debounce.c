@@ -7,7 +7,7 @@
 void ux_deb_init(struct ux_deb *b, int active)
 {
 	b->active = !!active;
-	b->stable_ms = 50;
+	b->stable_ms = 30;
 	b->long_ms = 1000;
 	b->repeat_ms = 200;
 	b->raw = !b->active;
@@ -19,21 +19,21 @@ void ux_deb_init(struct ux_deb *b, int active)
 
 enum ux_deb_event ux_deb_poll(struct ux_deb *b, int level, unsigned long now)
 {
-	int pressed;
-
-	level = !!level;
-	if (level != b->raw) {
-		b->raw = level;
+	b->raw = !!level;
+	if (b->raw == b->active) {
+		/* pressed: at once, however briefly; bounces only delay the
+		 * release
+		 */
 		b->t_raw = now;
-	}
-	pressed = b->raw == b->active;
-	if (pressed != b->down && now - b->t_raw >= b->stable_ms) {
-		b->down = pressed;
-		if (pressed) {
+		if (!b->down) {
+			b->down = 1;
 			b->held = 0;
 			b->t_next = now + b->long_ms;
 			return UX_DEB_PRESS;
 		}
+	} else if (b->down && now - b->t_raw >= b->stable_ms) {
+		/* released for stable_ms */
+		b->down = 0;
 		return b->held ? UX_DEB_STOP : UX_DEB_RELEASE;
 	}
 	/* the clock may wrap: compared as a signed difference */
