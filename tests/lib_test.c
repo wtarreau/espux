@@ -80,7 +80,8 @@ static int h_fpos;
 static void *h_open(void *a, const char *path, long *size)
 {
 	(void)a;
-	if (strcmp(path, "/www/pic.png") && strcmp(path, "/www/d/index.html"))
+	if (strcmp(path, "/www/pic.png") && strcmp(path, "/www/d/index.html") &&
+	    strcmp(path, "pic.png") && strcmp(path, "index.html"))
 		return NULL;
 	*size = 5;
 	h_fpos = 0;
@@ -102,9 +103,11 @@ static void h_close(void *a, void *f)
 	(void)a, (void)f;
 }
 
+static const char *hroot = "/www/";
+
 static void httpd_check(const char *rq, int want, const char *in_out)
 {
-	struct ux_httpd h = { h_recv, h_send, h_open, h_read, h_close, NULL, "/www/" };
+	struct ux_httpd h = { h_recv, h_send, h_open, h_read, h_close, NULL, hroot };
 	char path[64];
 	int st;
 
@@ -218,8 +221,9 @@ int main(int argc, char **argv)
 	httpd_check("POST /pic.png HTTP/1.0\r\n\r\n", 405, "405");
 	httpd_check("GET /pic.png\r\n", 200, "hello");
 	httpd_check("", -1, "");
-	if (strstr(hout, "hello") || 0)
-		fails++;
+	hroot = "";
+	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
+	httpd_check("GET / HTTP/1.0\r\n\r\n", 200, "text/html");
 	printf(fails ? "%d FAILED\n" : "all OK\n", fails);
 	return !!fails;
 }

@@ -21,7 +21,10 @@ struct ux_httpd {
 	int (*read)(void *arg, void *f, void *buf, int len);
 	void (*close)(void *arg, void *f);
 	void *arg;
-	const char *root;       /* the directory served, "" for "/" */
+	/* the directory served, prepended to the paths ("/f" + "/a.png");
+	 * "" gives them without their leading '/' ("a.png", "" for "/")
+	 */
+	const char *root;
 };
 
 /* the request on connection s served (the application closes s then):

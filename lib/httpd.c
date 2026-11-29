@@ -182,12 +182,13 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 	memcpy(path, h->root, plen);
 	if (plen && path[plen - 1] == '/')
 		plen--;
-	strcpy(path + plen, p);
+	/* below an empty root, the paths have no leading '/' */
+	strcpy(path + plen, plen ? p : p + 1);
 	f = h->open(h->arg, path, &len);
 	if (!f) {
 		/* a directory: its index.html */
 		n = strlen(path);
-		strcpy(path + n, path[n - 1] == '/' ? "index.html" : "/index.html");
+		strcpy(path + n, !n || path[n - 1] == '/' ? "index.html" : "/index.html");
 		f = h->open(h->arg, path, &len);
 		if (!f)
 			return fail(h, s, 404, get);
