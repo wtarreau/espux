@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * espux - the system: time, memory, restart, randomness, why the chip
+ * started, deep sleep, memory addresses safe to read, and a few strings
+ * kept across restarts. ESP-IDF, ESP8266_RTOS_SDK and the Wio Terminal.
+ *
+ * espux_rtos.h gives FreeRTOS's API (tasks, semaphores) on the three.
+ */
+#ifndef ESPUX_SYS_H
+#define ESPUX_SYS_H
+
+#include <stdint.h>
+#include "espux.h"
+
+#if defined(ESP_PLATFORM) || defined(UX_WIO)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* monotonic milliseconds since the start */
+unsigned long ux_ms(void);
+
+/* waits ms (at least one tick), letting other tasks run */
+void ux_sleep_ms(unsigned long ms);
+
+void ux_restart(void);
+
+/* a memory pool where malloc() takes memory (the internal RAM, PSRAM,
+ * on the Wio the C library's heap and FreeRTOS's): sizes in bytes, 0
+ * when the platform does not tell
+ */
+struct ux_heap {
+	const char *name;
+	unsigned long total, free;
+	unsigned long lowest;           /* the least free since the start */
+	unsigned long largest;          /* the largest block free */
+};
+
+/* fills up to max pools, returns their number */
+int ux_heap_info(struct ux_heap *h, int max);
+
+/* 32 random bits from the hardware's generator */
+uint32_t ux_random(void);
+
+/* why the chip started: "poweron", "reset" (the pin), "software",
+ * "panic", "watchdog", "brownout", after a deep sleep "timer", "pin" or
+ * "deepsleep" (another cause), else "unknown"
+ */
+const char *ux_reset_reason(void);
+
+/* sleeps for secs seconds (0: no timer) or until pin reaches level (pin
+ * < 0: none), then restarts; returns only on errors: UX_EINVAL (nothing
+ * to wake up, a pin which cannot), UX_ENOTSUP (the ESP8266 has the timer
+ * only, with GPIO16 wired to RST; the Wio has none)
+ */
+ux_err_t ux_deep_sleep(long secs, int pin, int level);
+
+/* 1 if the len bytes at addr may be read (and written if write) with
+ * accesses of width bytes (1, 2 or 4) without crashing the chip: RAM,
+ * the flash where it is mapped (read only), peripheral registers with
+ * aligned 32-bit accesses
+ */
+int ux_mem_ok(unsigned long addr, int len, int width, int write);
+
+/* strings kept across restarts, by namespace and key (15 characters at
+ * most each): NVS on ESP (ux_nvs_init() first), a file in the flash's
+ * file system on the Wio (ux_flash_mount() first). UX_ENOENT if not set,
+ * UX_E2BIG if the buffer is too small, UX_EIO when it cannot be saved.
+ */
+ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size);
+ux_err_t ux_kv_set(const char *ns, const char *key, const char *val);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+#endif
