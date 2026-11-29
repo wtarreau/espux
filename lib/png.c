@@ -68,12 +68,12 @@ ux_err_t ux_png_write(ux_out_fn out, void *arg, const uint8_t *fb, int w, int h,
 	static const uint8_t sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
 	uint8_t b[13], px[PIECE];
 	uint32_t a1 = 1, a2 = 0, total, left = 0, i;
+	unsigned long k;
 	int x, y, n, m, ncol = 1 << bpp;
 	unsigned blk;
-	const uint8_t *row;
 	struct png p;
 
-	if ((bpp != 4 && bpp != 8) || w <= 0 || h <= 0 || fb_w < w)
+	if ((bpp != 1 && bpp != 4 && bpp != 8) || w <= 0 || h <= 0 || fb_w < w)
 		return UX_EINVAL;
 	p.out = out;
 	p.arg = arg;
@@ -105,17 +105,22 @@ ux_err_t ux_png_write(ux_out_fn out, void *arg, const uint8_t *fb, int w, int h,
 	chunk_start(&p, "IDAT", 2 + total + 5 * blk + 4);
 	put(&p, "\x78\x01", 2);
 	for (y = 0; y < h; y++) {
-		row = fb + (long)y * fb_w * bpp / 8;
 		for (x = -1; x < w; x += n) {
 			/* the filter byte, then up to PIECE pixels */
 			if (x < 0) {
 				px[0] = 0;
 				n = 1;
 			} else {
+				/* always 8 bits per pixel in the file: the
+				 * pixels of the framebuffer by their index
+				 */
 				n = w - x < PIECE ? w - x : PIECE;
-				for (i = 0; i < (uint32_t)n; i++)
-					px[i] = bpp == 8 ? row[x + i] :
-					        (row[(x + i) >> 1] >> ((x + i) & 1 ? 0 : 4)) & 15;
+				for (i = 0; i < (uint32_t)n; i++) {
+					k = (unsigned long)y * fb_w + x + i;
+					px[i] = bpp == 8 ? fb[k] :
+					        bpp == 4 ? (fb[k >> 1] >> (k & 1 ? 0 : 4)) & 15 :
+					        (fb[k >> 3] >> (7 - (k & 7))) & 1;
+				}
 			}
 			for (i = 0; i < (uint32_t)n; i++) {
 				a1 = (a1 + px[i]) % 65521;

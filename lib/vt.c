@@ -11,7 +11,9 @@
 /* ANSI color numbers to CGA ones */
 static const uint8_t ansi2cga[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
 
-/* address of pixel row y, column x (x even at 4 bits per pixel) */
+/* address of pixel row y, column x (a multiple of 8: a whole byte at
+ * any depth, the rows starting on bytes as ux_vt_init() checked)
+ */
 static uint8_t *pix(struct ux_vt *v, int x, int y)
 {
 	return v->fb->px + ((unsigned)y * v->fb->w + x) * v->fb->bpp / 8;
@@ -24,7 +26,8 @@ static void clear_rows(struct ux_vt *v, int r0, int r1)
 	int y;
 
 	for (y = r0 * v->fh; y < (r1 + 1) * v->fh; y++)
-		memset(pix(v, 0, y), f->bpp == 4 ? v->bg * 0x11 : v->bg, (unsigned)f->w * f->bpp / 8);
+		memset(pix(v, 0, y), f->bpp == 1 ? (v->bg ? 0xff : 0) : f->bpp == 4 ? v->bg * 0x11 : v->bg,
+		       (unsigned)f->w * f->bpp / 8);
 	ux_fb_dirty(f, 0, r0 * v->fh, f->w - 1, (r1 + 1) * v->fh - 1);
 }
 
@@ -38,7 +41,10 @@ static void put_cell(struct ux_vt *v, int col, int row, int c, int fg, int bg)
 	for (y = 0; y < v->fh; y++) {
 		p = pix(v, col * 8, row * v->fh + y);
 		b = g[y];
-		if (v->fb->bpp == 4) {
+		if (v->fb->bpp == 1) {
+			/* monochrome: any color but black is lit */
+			*p = (fg ? b : 0) | (bg ? ~b & 0xff : 0);
+		} else if (v->fb->bpp == 4) {
 			for (x = 0; x < 8; x += 2, b <<= 2)
 				*p++ = (b & 0x80 ? fg : bg) << 4 | (b & 0x40 ? fg : bg);
 		} else {
@@ -218,8 +224,14 @@ void ux_vt_init(struct ux_vt *v, struct ux_fb *f, int fh)
 	memset(v, 0, sizeof(*v));
 	v->fb = f;
 	v->fh = fh == 16 ? 16 : 8;
-	v->cols = f->w / 8;
-	v->rows = f->h / v->fh;
+	/* cells are whole bytes on rows starting on bytes; else (an odd
+	 * width at 4 bpp, not a multiple of 8 at 1 bpp) no terminal at all:
+	 * ux_vt_write() and ux_vt_cursor() do nothing
+	 */
+	if (f->w * f->bpp % 8 == 0) {
+		v->cols = f->w / 8;
+		v->rows = f->h / v->fh;
+	}
 	v->bot = v->rows - 1;
 	v->fg = 7;
 }
@@ -229,6 +241,8 @@ void ux_vt_write(struct ux_vt *v, const void *s, int n)
 	const uint8_t *p = s;
 	int i, c;
 
+	if (v->cols < 1 || v->rows < 1)
+		return;
 	for (i = 0; i < n; i++) {
 		c = p[i];
 		switch (v->st) {
@@ -301,6 +315,10 @@ void ux_vt_cursor(struct ux_vt *v, int on)
 	int x, y, i = 0, cx = v->cx * 8;
 	int col = v->fg == v->bg ? 15 - v->bg : v->fg;
 
+	if (v->cols < 1 || v->rows < 1)
+		return;
+	if (f->bpp == 1)
+		col = !v->bg;
 	on = !!on;
 	if (on == v->cur)
 		return;

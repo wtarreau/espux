@@ -10,6 +10,8 @@
 #include "espux_cp437.h"
 #include "espux_gfx.h"
 #include "espux_http.h"
+#include "espux_vt.h"
+#include "espux_font.h"
 
 static int fails;
 
@@ -239,6 +241,119 @@ static void httpd_check(const char *rq, int want, const char *in_out)
 	}
 }
 
+/* a PNG written to memory */
+static uint8_t mout[1024];
+static int mlen;
+
+static int mem_out(void *arg, const void *buf, int n)
+{
+	(void)arg;
+	if (mlen + n > (int)sizeof(mout))
+		return -1;
+	memcpy(mout + mlen, buf, n);
+	mlen += n;
+	return n;
+}
+
+/* s (n bytes) found in the len bytes of b */
+static int has(const uint8_t *b, int len, const char *s, int n)
+{
+	int i;
+
+	for (i = 0; i + n <= len; i++)
+		if (!memcmp(b + i, s, n))
+			return 1;
+	return 0;
+}
+
+/* the pixels of value c in a framebuffer */
+static int count_px(const struct ux_fb *f, int c)
+{
+	int x, y, n = 0;
+
+	for (y = 0; y < f->h; y++)
+		for (x = 0; x < f->w; x++)
+			n += ux_gfx_get(f, x, y) == c;
+	return n;
+}
+
+/* 1 bit per pixel: layout, drawing, PNG, the terminal */
+static void gfx1_checks(void)
+{
+	static uint8_t px[64 * 32 / 8];
+	static int16_t stk[256];
+	uint32_t pal[2];
+	struct ux_fb f;
+	struct ux_vt v;
+	int x;
+
+	if (ux_fb_size(128, 32, 1) != 512 || ux_fb_size(3, 3, 1) != 2)
+		fails++, printf("FAIL fb_size 1 bpp\n");
+	if (ux_fb_init(&f, px, 64, 32, 1, pal, NULL, NULL) != UX_OK)
+		fails++, printf("FAIL fb_init 1 bpp\n");
+	ux_fb_palette_default(&f);
+	if (pal[0] != 0 || pal[1] != 0xffffff || ux_fb_rgb(&f, 0xff5555) != 1 || ux_fb_rgb(&f, 0x202020) != 0)
+		fails++, printf("FAIL palette 1 bpp\n");
+	memset(px, 0, sizeof(px));
+	ux_gfx_pset(&f, 0, 0, 1);
+	ux_gfx_pset(&f, 9, 0, 1);
+	ux_gfx_pset(&f, 10, 0, 1);
+	ux_gfx_pset(&f, 63, 1, 3);      /* masked to 1 */
+	ux_gfx_pset(&f, 10, 0, 0);
+	if (px[0] != 0x80 || px[1] != 0x40 || px[15] != 0x01 || ux_gfx_get(&f, 9, 0) != 1 ||
+	    ux_gfx_get(&f, 10, 0) != 0 || ux_gfx_get(&f, 63, 1) != 1 || count_px(&f, 1) != 3)
+		fails++, printf("FAIL pset 1 bpp %02x %02x %02x\n", px[0], px[1], px[15]);
+
+	/* a color beyond the depth must not make the fill endless */
+	memset(px, 0, sizeof(px));
+	ux_gfx_box(&f, 2, 2, 20, 20, 1);
+	if (ux_gfx_paint(&f, 10, 10, 3, 1, stk, 256) != UX_OK || count_px(&f, 1) != 19 * 19)
+		fails++, printf("FAIL paint 1 bpp %d\n", count_px(&f, 1));
+	ux_gfx_boxf(&f, 0, 0, 63, 31, 1);
+	ux_gfx_box(&f, 2, 2, 20, 20, 0);
+	if (ux_gfx_paint(&f, 10, 10, 0, 0, stk, 256) != UX_OK || count_px(&f, 0) != 19 * 19)
+		fails++, printf("FAIL paint 1 bpp inverted %d\n", count_px(&f, 0));
+	memset(px, 0, sizeof(px));
+	ux_gfx_circle(&f, 40, 16, 10, 1);
+	if (ux_gfx_get(&f, 50, 16) != 1 || ux_gfx_get(&f, 40, 6) != 1 || ux_gfx_get(&f, 40, 16) != 0)
+		fails++, printf("FAIL circle 1 bpp\n");
+	ux_gfx_line(&f, 0, 31, 63, 0, 1);
+	if (ux_gfx_get(&f, 0, 31) != 1 || ux_gfx_get(&f, 63, 0) != 1)
+		fails++, printf("FAIL line 1 bpp\n");
+	/* 'A' of the 8x8 font on a byte boundary: its rows are the bytes */
+	memset(px, 0, sizeof(px));
+	x = ux_gfx_text(&f, 8, 8, "A", 1, 0, 8, 1, 1, 0);
+	if (x != 16 || memcmp((uint8_t[]){ px[65], px[73], px[81] }, ux_font8x8 + 'A' * 8, 3))
+		fails++, printf("FAIL text 1 bpp\n");
+
+	/* PNG: 3x2 pixels 101 / 011 in one byte, 8 bits per pixel out */
+	px[0] = 0xac;
+	mlen = 0;
+	if (ux_png_write(mem_out, NULL, px, 3, 2, 3, 1, pal) != UX_OK ||
+	    !has(mout, mlen, "\0\1\0\1\0\0\1\1", 8) || !has(mout, mlen, "\0\0\0\xff\xff\xff", 6))
+		fails++, printf("FAIL png 1 bpp\n");
+
+	/* the terminal: 8x4 cells of 8x8, a cell row is a byte */
+	memset(px, 0, sizeof(px));
+	ux_vt_init(&v, &f, 8);
+	ux_vt_write(&v, "\nAB", 3);
+	ux_vt_cursor(&v, 1);
+	if (v.cols != 8 || v.rows != 4 || px[64] != ux_font8x8['A' * 8] || px[64 + 7 * 8] != ux_font8x8['A' * 8 + 7] ||
+	    ux_gfx_get(&f, 16, 15) != 1)
+		fails++, printf("FAIL vt 1 bpp\n");
+	ux_vt_write(&v, "\x1b[47;30mC", 9);
+	if (px[64 + 2] != (uint8_t)~ux_font8x8['C' * 8])
+		fails++, printf("FAIL vt 1 bpp inverse\n");
+	/* a width which is not whole bytes: no terminal, nothing drawn */
+	ux_fb_init(&f, px, 60, 32, 1, pal, NULL, NULL);
+	memset(px, 0, sizeof(px));
+	ux_vt_init(&v, &f, 8);
+	ux_vt_write(&v, "hello", 5);
+	ux_vt_cursor(&v, 1);
+	if (count_px(&f, 1))
+		fails++, printf("FAIL vt 1 bpp odd width\n");
+}
+
 int main(int argc, char **argv)
 {
 	static const char *d = "{ \"a\": {\"b\": [1, \"x\\\"y\", {\"c\": true}]}, \"s\": \"\\u00e9t\\u00e9 \\ud83d\\ude00\","
@@ -332,6 +447,7 @@ int main(int argc, char **argv)
 		}
 		(void)fl;
 	}
+	gfx1_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");
 	httpd_check("HEAD /pic.png HTTP/1.0\r\n\r\n", 200, "Content-Length: 5\r\n\r\n");

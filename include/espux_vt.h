@@ -28,7 +28,9 @@ struct ux_vt {
 
 /* the terminal over f with the font of height fh (8 or 16): f->w / 8
  * columns, f->h / fh rows, white on black, the cursor top left; nothing
- * is cleared
+ * is cleared. The rows of pixels must start on bytes (f->w even at 4
+ * bpp, a multiple of 8 at 1 bpp, where any color but 0 is lit), else
+ * the terminal has no cells and draws nothing.
  */
 void ux_vt_init(struct ux_vt *v, struct ux_fb *f, int fh);
 

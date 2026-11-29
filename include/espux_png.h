@@ -15,8 +15,8 @@
 /* writes n bytes, returns < 0 on error */
 typedef int (*ux_out_fn)(void *arg, const void *buf, int n);
 
-/* the w x h pixels of fb (bpp 4 or 8, the high nibble on the left, fb_w
- * pixels per row) with the 1 << bpp colors of pal (0xRRGGBB) as a PNG
+/* the w x h pixels of fb (bpp 1, 4 or 8, the leftmost pixel in the high
+ * bits, fb_w pixels per row: espux_gfx.h's layout) with the 1 << bpp colors of pal (0xRRGGBB) as a PNG
  * image sent to out(arg, ...). UX_EIO when out fails, UX_EINVAL.
  */
 ux_err_t ux_png_write(ux_out_fn out, void *arg, const uint8_t *fb, int w, int h,

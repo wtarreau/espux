@@ -304,11 +304,15 @@ Fonts: espux_font.h
 Graphics: espux_gfx.h
 ---------------------
 
-Drawing in a framebuffer of palette indexes (bpp 4: two pixels per
-byte, the left one in the high nibble; or 8), from ebasic's graphics.
-The area changed since the last flush is kept per band of rows and
-given to the application's function as a few rectangles (a display:
-ux_lcd_draw_indexed()); or the framebuffer is saved as PNG.
+Drawing in a framebuffer of palette indexes (bpp 1: eight pixels per
+byte, the left one in the most significant bit, for a monochrome OLED;
+bpp 4: two pixels per byte, the left one in the high nibble; or 8),
+from ebasic's graphics. The rows follow each other without padding.
+Colors are masked to the depth (c & 1 at 1 bpp, c & 15 at 4). The area
+changed since the last flush is kept per band of rows and given to the
+application's function as a few rectangles (a display:
+ux_lcd_draw_indexed() at 4 and 8 bpp); or the framebuffer is saved as
+PNG.
 
     ux_err_t ux_fb_init(struct ux_fb *f, void *px, int w, int h,
                         int bpp, uint32_t *pal,
@@ -320,8 +324,9 @@ ux_lcd_draw_indexed()); or the framebuffer is saved as PNG.
 
     void ux_fb_palette_default(struct ux_fb *f)
     int ux_fb_rgb(const struct ux_fb *f, uint32_t rgb)
-        The 16 CGA colors, then (8 bpp) 64 colors of 4 levels per
-        component / the index of the color nearest to rgb.
+        Black and white at 1 bpp, else the 16 CGA colors, then (8
+        bpp) 64 colors of 4 levels per component / the index of the
+        color nearest to rgb.
 
     void ux_fb_flush(struct ux_fb *f)
     void ux_fb_dirty(struct ux_fb *f, int x0, int y0, int x1, int y1)
@@ -397,7 +402,11 @@ the CP437 characters of the 8x8 or 8x16 font.
 
     void ux_vt_init(struct ux_vt *v, struct ux_fb *f, int fh)
         f->w / 8 columns, f->h / fh rows, white on black; nothing is
-        cleared. The framebuffer may be the graphics' one too.
+        cleared. The framebuffer may be the graphics' one too. Its rows
+        must start on bytes (f->w even at 4 bpp, a multiple of 8 at 1
+        bpp), else the terminal has no cells and draws nothing. At 1
+        bpp any color but 0 is lit (16x4 characters of 8x8 on a 128x32
+        OLED).
     void ux_vt_write(struct ux_vt *v, const void *s, int n)
         Draws the bytes, then flushes f (ux_fb_flush()).
     int ux_vt_reply(struct ux_vt *v)
@@ -467,9 +476,9 @@ PNG: espux_png.h
     ux_err_t ux_png_write(ux_out_fn out, void *arg, const uint8_t *fb,
                           int w, int h, int fb_w, int bpp,
                           const uint32_t *pal)
-        The w x h pixels of a framebuffer of palette indexes (bpp 4 or
-        8, the high nibble on the left, fb_w pixels per row; the layout
-        of ux_lcd_draw_indexed()) with the 1 << bpp colors of pal
+        The w x h pixels of a framebuffer of palette indexes (bpp 1, 4
+        or 8, the left pixel in the high bits, fb_w pixels per row; the
+        layout of espux_gfx.h) with the 1 << bpp colors of pal
         (0xRRGGBB), as an indexed PNG image given to out(arg, buf, n)
         (< 0 on error: UX_EIO). The data goes in uncompressed deflate
         blocks: no zlib, about the framebuffer's size at 8 bpp.

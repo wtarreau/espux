@@ -18,13 +18,13 @@ static void clean(struct ux_fb *f)
 
 long ux_fb_size(int w, int h, int bpp)
 {
-	return bpp == 4 ? ((long)w * h + 1) / 2 : (long)w * h;
+	return ((long)w * h * bpp + 7) / 8;
 }
 
 ux_err_t ux_fb_init(struct ux_fb *f, void *px, int w, int h, int bpp, uint32_t *pal,
                     void (*flush)(void *arg, int x, int y, int w, int h), void *arg)
 {
-	if (!px || w < 1 || h < 1 || w > 32767 || h > 32767 || (bpp != 4 && bpp != 8))
+	if (!px || w < 1 || h < 1 || w > 32767 || h > 32767 || (bpp != 1 && bpp != 4 && bpp != 8))
 		return UX_EINVAL;
 	f->px = px;
 	f->w = w;
@@ -47,6 +47,12 @@ void ux_fb_palette_default(struct ux_fb *f)
 	};
 	int i, c, n = 1 << f->bpp;
 
+	if (n == 2) {
+		/* a monochrome display: off and on */
+		f->pal[0] = 0x000000;
+		f->pal[1] = 0xffffff;
+		return;
+	}
 	for (i = 0; i < n; i++) {
 		/* 6 bits rrggbb, 2 bits per component, scaled to 8 bits */
 		c = i < 16 ? cga[i] : i - 16;
@@ -204,6 +210,12 @@ ux_err_t ux_gfx_paint(struct ux_fb *f, int x, int y, int c, int bd, int16_t *bas
 	int xl, xr, ny, in, p;
 	ux_err_t r = UX_OK;
 
+	/* as pset stores them, else a color beyond the depth never
+	 * matches what was painted, and the fill never ends
+	 */
+	c &= (1 << f->bpp) - 1;
+	if (bd >= 0)
+		bd &= (1 << f->bpp) - 1;
 #define INSIDE(x, y) ((p = ux_gfx_get(f, x, y)) >= 0 && p != bd && p != c)
 	if (!INSIDE(x, y))
 		return UX_OK;

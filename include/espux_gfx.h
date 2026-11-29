@@ -7,9 +7,13 @@
  * rectangles (a display driver: ux_lcd_draw_indexed()); or the whole
  * framebuffer is saved as PNG (espux_png.h).
  *
- * Pixels: bpp 4 (16 colors, two pixels per byte, the left one in the
- * high nibble) or 8 (256 colors), w pixels per row. Colors are palette
- * indexes; ux_fb_rgb() finds the nearest one of a 0xRRGGBB color.
+ * Pixels: bpp 1 (2 colors, eight pixels per byte, the left one in the
+ * most significant bit: a monochrome OLED), 4 (16 colors, two pixels per
+ * byte, the left one in the high nibble) or 8 (256 colors), w pixels per
+ * row, the rows following each other without padding (a row starts on a
+ * byte when w * bpp is a multiple of 8). Colors are palette indexes,
+ * masked to the depth (c & 1 at 1 bpp); ux_fb_rgb() finds the nearest
+ * one of a 0xRRGGBB color.
  */
 #ifndef ESPUX_GFX_H
 #define ESPUX_GFX_H
@@ -33,7 +37,7 @@ struct ux_fb {
 	uint16_t dx0[UX_FB_BANDS], dy0[UX_FB_BANDS], dx1[UX_FB_BANDS], dy1[UX_FB_BANDS];
 };
 
-/* sets f up over px (w x h pixels of bpp 4 or 8) with the colors of pal
+/* sets f up over px (w x h pixels of bpp 1, 4 or 8) with the colors of pal
  * (1 << bpp entries), which keep their values; flush may be NULL.
  * UX_EINVAL for bad sizes. Nothing is cleared.
  */
@@ -43,8 +47,9 @@ ux_err_t ux_fb_init(struct ux_fb *f, void *px, int w, int h, int bpp, uint32_t *
 /* the bytes of a framebuffer of w x h pixels */
 long ux_fb_size(int w, int h, int bpp);
 
-/* the default palette: 0-15 the 16 CGA colors, then (8 bpp) the 64
- * colors of 4 levels of red, green and blue, the others black
+/* the default palette: black and white at 1 bpp; else 0-15 the 16 CGA
+ * colors, then (8 bpp) the 64 colors of 4 levels of red, green and
+ * blue, the others black
  */
 void ux_fb_palette_default(struct ux_fb *f);
 
@@ -71,9 +76,13 @@ static inline void ux_gfx_pset(struct ux_fb *f, int x, int y, int c)
 	i = (unsigned)y * f->w + x;
 	if (f->bpp == 8)
 		f->px[i] = c;
-	else
+	else if (f->bpp == 4)
 		f->px[i >> 1] = i & 1 ? (f->px[i >> 1] & 0xf0) | (c & 15) :
 		                        (f->px[i >> 1] & 0x0f) | (c & 15) << 4;
+	else if (c & 1)
+		f->px[i >> 3] |= 0x80 >> (i & 7);
+	else
+		f->px[i >> 3] &= ~(0x80 >> (i & 7));
 	i = y >> f->bsh;
 	if (x < f->dx0[i])
 		f->dx0[i] = x;
@@ -95,7 +104,9 @@ static inline int ux_gfx_get(const struct ux_fb *f, int x, int y)
 	i = (unsigned)y * f->w + x;
 	if (f->bpp == 8)
 		return f->px[i];
-	return i & 1 ? f->px[i >> 1] & 15 : f->px[i >> 1] >> 4;
+	if (f->bpp == 4)
+		return i & 1 ? f->px[i >> 1] & 15 : f->px[i >> 1] >> 4;
+	return f->px[i >> 3] >> (7 - (i & 7)) & 1;
 }
 
 /* a line (both ends drawn), the outline of a box, a filled box, a
