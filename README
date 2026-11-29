@@ -110,7 +110,7 @@ The headers, in include/:
   ESP platform (platform/esp/):
     espux_hw.h       GPIO modes, waiting for pins, pulses   hw_esp.c
                      and edge counting, DHT11/22, ADC in
-                     millivolts, PWM and I2C (ESP32 family)
+                     millivolts, PWM and I2C
     espux_spi.h      the SPI bus shared by the devices      spi_esp.c
     espux_lcd.h      ILI9341 320x240 display: rectangles,   lcd_ili9341.c
                      text, framebuffers, backlight
@@ -122,12 +122,31 @@ The headers, in include/:
     espux_console.h  the console on UART0 or USB            console_esp.c
     espux_net.h      NVS, the Wi-Fi station (or QEMU's      net_esp.c
                      Ethernet), its address, SNTP
+    espux_sys.h      time, memory pools, restart, random,   sys_esp.c
+                     reset reason, deep sleep, addresses
+                     safe to read, strings kept (NVS)
+    espux_fs.h       files by path: the C library's calls   (inline)
+  ESP and Wio (net/lwip/):
+    espux_sock.h     TCP and UDP over lwIP's sockets        sock_lwip.c
+    espux_rtos.h     FreeRTOS's headers wherever they are,  (header)
+                     UX_STACK() for task stacks
   chip drivers (drivers/, over espux's bus calls):
     espux_oled.h     SSD1306 OLED on I2C (128x32, 128x64,   ssd1306.c
                      64x32): a 1 bpp framebuffer flushed
-  Wio Terminal platform (platform/wio/, Seeed's Arduino core):
+  Wio Terminal platform (platform/wio/, Seeed's Arduino core), the
+  same calls as on ESP so that an application's code is the same:
     espux_net.h      the RTL8720DN's Wi-Fi station through  net_wio.cpp
                      Seeed's rpcWiFi, SNTP over its UDP
+    espux_hw.h       Arduino pins: GPIO, waits, pulses,     hw_wio.cpp
+                     counts, DHT, ADC, PWM, I2C (Wire)
+    espux_lcd.h      the 320x240 LCD (TFT_eSPI)             lcd_wio.cpp
+    espux_buttons.h  the 5-way switch and the keys A, B, C  buttons_wio.cpp
+    espux_console.h  USB serial, or the header's UART       console_wio.cpp
+    espux_storage.h  the QSPI flash and the microSD card,   fs_wio.cpp
+    espux_fs.h       FAT, files by path over FatFs
+    espux_sys.h      the same as on ESP (strings in a file) sys_wio.cpp
+  With UX_WIO_RTOS (an application on FreeRTOS, which rpcWiFi brings),
+  the Wio's drivers lock their calls for several tasks.
 
     idf/espux/       the ESP-IDF / ESP8266_RTOS_SDK component and its
                      Kconfig (the "espux board" menu)
@@ -137,8 +156,9 @@ The headers, in include/:
                      uses them
 
 Users: ebasic and e32shell, in their "espux" branches for now. Both
-have no drivers left: their ESP ports are their user interface over
-espux (commands, statements, messages).
+have no drivers left: their ESP and Wio ports are their user interface
+over espux (commands, statements, messages). e32shell's Wio port
+compiles its ESP firmware's sources unchanged.
 
 
 

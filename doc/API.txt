@@ -36,6 +36,12 @@ and "Out of memory".
 Hardware: espux_hw.h
 --------------------
 
+On the Wio Terminal (platform/wio/hw_wio.cpp) the pins are the Arduino
+numbers of Seeed's core, the waits and pulses use the pins' external
+interrupts, PWM their TC/TCC timers (pins sharing a timer share the
+frequency) and I2C the core's two buses only: 46, 45 (Wire) and 78, 77
+(Wire1), 255 bytes per transfer at most.
+
 Setup, at startup:
 
     void ux_hw_init(void)
@@ -172,6 +178,83 @@ Wi-Fi: keep them to a few dozen bytes):
         acknowledge.
 
 
+System: espux_sys.h, espux_rtos.h
+---------------------------------
+
+ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c) and the Wio Terminal
+(platform/wio/sys_wio.cpp).
+
+    unsigned long ux_ms(void)          monotonic milliseconds
+    void ux_sleep_ms(unsigned long ms) at least one tick, other tasks run
+    void ux_restart(void)
+    int ux_heap_info(struct ux_heap *h, int max)
+        Up to max memory pools: name, total, free, lowest (the least free
+        since the start), largest (block); 0 when the platform does not
+        tell. ESP32: "internal", and "psram" when there is some;
+        ESP8266: "ram"; Wio: "heap" (the C library's, with what it can
+        still take below the stack) and, with UX_WIO_RTOS, "rtos"
+        (FreeRTOS's 48 kB, where the tasks' stacks are).
+    uint32_t ux_random(void)           the hardware's generator
+    const char *ux_reset_reason(void)
+        "poweron", "reset", "software", "panic", "watchdog", "brownout",
+        "timer", "pin", "deepsleep" or "unknown".
+    ux_err_t ux_deep_sleep(long secs, int pin, int level)
+        Returns only on errors: UX_EINVAL (nothing to wake up, a pin
+        which cannot), UX_ENOTSUP (ESP8266: the timer only, GPIO16 wired
+        to RST; the Wio has none).
+    int ux_mem_ok(unsigned long addr, int len, int width, int write)
+        1 if the bytes may be accessed with that width without crashing:
+        RAM, mapped flash (read only), registers with 32-bit accesses.
+    ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size)
+    ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
+        Strings kept across restarts: NVS on ESP (after ux_nvs_init()),
+        the hidden file /.espux_kv of the flash on the Wio (after
+        ux_flash_mount()). UX_ENOENT, UX_E2BIG, UX_EIO.
+
+espux_rtos.h includes FreeRTOS's task, semaphore and queue headers from
+where each platform has them. UX_STACK(bytes) is the stack argument of
+xTaskCreate(): ESP-IDF counts bytes, the original FreeRTOS words.
+
+
+Files: espux_fs.h
+-----------------
+
+ux_open(), ux_read(), ux_write(), ux_lseek(), ux_close(), ux_unlink(),
+ux_rename(), ux_mkdir(), ux_rmdir(), ux_stat(), and ux_opendir(),
+ux_readdir() (the next name, NULL at the end) and ux_closedir(), with
+POSIX's arguments and results (-1 and errno). On ESP and Unix they are
+inline calls of the C library, through the VFS; on the Wio they go to
+FatFs, below the paths given to ux_flash_mount() and ux_sd_init(), with
+8 files open at once. An application written with them has the same
+file code on every platform.
+
+
+Sockets: espux_sock.h
+---------------------
+
+lwIP's sockets (IPv4) on ESP-IDF, ESP8266_RTOS_SDK and the Wio's
+RTL8720DN (net/lwip/sock_lwip.c). lwIP must be up first (ESP-IDF
+asserts otherwise): ux_net_init() or the application's network setup.
+
+    ux_err_t ux_resolve(const char *host, uint32_t *addr)
+    int ux_tcp_connect(const char *host, int port)
+    int ux_tcp_listen(int port)
+    int ux_tcp_accept(int lsock, int ms, char *peer, int peerlen)
+    int ux_udp_open(int port)
+    int ux_sock_send(int s, const void *buf, int len)
+    int ux_sock_recv(int s, void *buf, int len, int ms)
+    int ux_udp_sendto(int s, const char *host, int port, const void *buf,
+                      int len)
+    int ux_udp_recvfrom(int s, void *buf, int len, int ms, char *from,
+                        int fromlen, int *fport)
+    void ux_sock_close(int s)
+
+Sockets are >= 0; errors are UX_ETIMEOUT (nothing within ms; < 0
+waits forever, 0 polls), UX_ENOENT (no such host, refused) or UX_EIO.
+ux_sock_recv() returns 0 once the peer closed; ux_sock_send() sends all,
+or returns what was sent before an error.
+
+
 RAM disk: espux_ramfs.h (ESP-IDF only)
 --------------------------------------
 
@@ -202,6 +285,11 @@ CONFIG_UX_LCD_ILI9341, CONFIG_UX_BUTTONS_ODROID_GO and their pins. Each
 reserves the pins it uses (ux_pin_reserve()). Open the display before
 the SD card on the same bus, whose commands it would answer otherwise.
 
+An SSD1306 OLED is also described there, for the ESP8266 as well:
+CONFIG_UX_OLED_SSD1306, _W, _H, _ADDR, _SDA, _SCL and _FLIP. Its driver
+(drivers/ssd1306.c) takes a struct ux_oled_cfg rather than NULL: the
+application fills it from these and opens the I2C bus on the pins.
+
 
 SPI bus: espux_spi.h (ESP-IDF only)
 -----------------------------------
@@ -229,8 +317,14 @@ display, the SD card and the application's devices.
         in SPI mode 0 to 3; rx may be NULL. Locked.
 
 
-Display: espux_lcd.h (ESP-IDF only)
+Display: espux_lcd.h (ESP-IDF, Wio)
 -----------------------------------
+
+On the Wio Terminal (platform/wio/lcd_wio.cpp), over TFT_eSPI: the
+configuration is ignored, the backlight has no PWM (any level above 0
+is full), the colors are in the CPU's byte order, and
+ux_lcd_draw_indexed() also takes 1 bpp.
+
 
 An ILI9341 320x240 (UX_LCD_W x UX_LCD_H) on the SPI bus, drawn on
 directly; the calls are locked. Colors are RGB565 in the order sent.
@@ -610,8 +704,12 @@ PNG: espux_png.h
         (Unix platform) the same written to file descriptor fd.
 
 
-Buttons: espux_buttons.h (ESP-IDF only)
+Buttons: espux_buttons.h (ESP-IDF, Wio)
 ---------------------------------------
+
+The Wio's 5-way switch gives UX_BTN_UP, DOWN, LEFT, RIGHT and PRESS, its
+top keys UX_BTN_A, B and C (from the right).
+
 
     ux_err_t ux_buttons_open(void)
         The board's buttons (CONFIG_UX_BUTTONS_ODROID_GO: the cross on
@@ -816,6 +914,12 @@ answer at these calls.
         The clock from server, asked again at each new address and every
         hour / stopped / the server, NULL when off. TZ is the
         application's.
+
+    ux_err_t ux_ntp_sync(long ms, ux_break_fn brk, void *arg)
+        Asks the server again now rather than at its next period (an
+        hour), and waits up to ms (< 0: forever) for the answer to set
+        the clock: UX_EBUSY (SNTP off, or no address yet), UX_ETIMEOUT,
+        UX_EINTR (brk returned non-zero).
 
     int ux_time_set(void)
     ux_err_t ux_time_wait(long ms, ux_break_fn brk, void *arg)
