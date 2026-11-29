@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: MIT
+# The board's devices, which espux's drivers open when the application
+# passes no settings of its own (NULL): ux_spi_bus(NULL), ux_lcd_open(NULL),
+# ux_sd_init(NULL), ux_buttons_open(). An application embedding espux with
+# devices of its own leaves "Generic" and passes its settings.
+menu "espux board"
+	depends on !IDF_TARGET_ESP8266
+
+choice UX_BOARD
+	prompt "Board"
+	default UX_BOARD_GENERIC
+	help
+	  Presets of the devices below; each one can still be changed.
+
+config UX_BOARD_GENERIC
+	bool "Generic (devices set below)"
+
+config UX_BOARD_ESP32_CAM
+	bool "AI-Thinker ESP32-CAM (SD card on the SD/MMC host)"
+	depends on IDF_TARGET_ESP32
+
+config UX_BOARD_ODROID_GO
+	bool "ODROID-GO (ILI9341 display, SD card on SPI, buttons)"
+	depends on IDF_TARGET_ESP32
+endchoice
+
+choice UX_SD
+	prompt "SD card"
+	default UX_SD_SDMMC if UX_BOARD_ESP32_CAM
+	default UX_SD_SPI if UX_BOARD_ODROID_GO
+	default UX_SD_NONE
+
+config UX_SD_NONE
+	bool "None"
+
+config UX_SD_SDMMC
+	bool "On the SD/MMC host"
+	depends on SOC_SDMMC_HOST_SUPPORTED && !UX_BOARD_ODROID_GO
+	help
+	  The ESP32's host has fixed pins: CLK 14, CMD 15, D0 2 (and D1 4,
+	  D2 12, D3 13 in 4-bit mode). Other chips take the pins below.
+
+config UX_SD_SPI
+	bool "On the SPI bus"
+endchoice
+
+config UX_SDMMC_WIDTH
+	int "SD/MMC bus width (1 or 4)"
+	depends on UX_SD_SDMMC
+	range 1 4
+	default 1
+	help
+	  1 leaves GPIO4 (the ESP32-CAM's flash LED), 12 and 13 free.
+
+if UX_SD_SDMMC && !IDF_TARGET_ESP32
+config UX_SDMMC_CLK
+	int "SD/MMC CLK pin"
+	default 14
+config UX_SDMMC_CMD
+	int "SD/MMC CMD pin"
+	default 15
+config UX_SDMMC_D0
+	int "SD/MMC D0 pin"
+	default 2
+config UX_SDMMC_D1
+	int "SD/MMC D1 pin"
+	default 4
+config UX_SDMMC_D2
+	int "SD/MMC D2 pin"
+	default 12
+config UX_SDMMC_D3
+	int "SD/MMC D3 pin"
+	default 13
+endif
+
+choice UX_LCD
+	prompt "Display"
+	default UX_LCD_ILI9341 if UX_BOARD_ODROID_GO
+	default UX_LCD_NONE
+
+config UX_LCD_NONE
+	bool "None"
+
+config UX_LCD_ILI9341
+	bool "ILI9341 320x240 on the SPI bus"
+endchoice
+
+if UX_SD_SPI || UX_LCD_ILI9341
+config UX_SPI_MOSI
+	int "SPI MOSI pin"
+	default 23 if IDF_TARGET_ESP32
+	default 6
+config UX_SPI_MISO
+	int "SPI MISO pin"
+	default 19 if IDF_TARGET_ESP32
+	default 5
+config UX_SPI_SCK
+	int "SPI SCK pin"
+	default 18 if IDF_TARGET_ESP32
+	default 4
+endif
+
+if UX_SD_SPI
+config UX_SD_CS
+	int "SD card chip select"
+	default 22 if UX_BOARD_ODROID_GO
+	default 5 if IDF_TARGET_ESP32
+	default 7
+
+config UX_SD_OTHER_CS
+	int "Chip select of another device to keep high (-1: none)"
+	default 5 if UX_BOARD_ODROID_GO && !UX_LCD_ILI9341
+	default -1
+	help
+	  A device on the bus whose driver is not used (a display...), kept
+	  unselected so that it does not answer the card's commands.
+endif
+
+if UX_LCD_ILI9341
+config UX_LCD_CS
+	int "Display chip select"
+	default 5
+config UX_LCD_DC
+	int "Display data/command pin"
+	default 21
+config UX_LCD_BL
+	int "Backlight pin (-1: none)"
+	default 14 if UX_BOARD_ODROID_GO
+	default -1
+config UX_LCD_MHZ
+	int "Display SPI clock (MHz)"
+	range 1 80
+	default 40
+config UX_LCD_MADCTL
+	hex "Orientation (MADCTL register)"
+	default 0xe8 if UX_BOARD_ODROID_GO
+	default 0x28
+	help
+	  The ILI9341's MADCTL register: 0x20 swaps rows and columns (the
+	  landscape mode, required); then 0x40 flips the picture
+	  vertically and 0x80 horizontally; 0x08 selects BGR panels.
+	  Toggle 0x40 if it is upside down, 0x80 if mirrored, 0x08 if
+	  red and blue are swapped. The ODROID-GO's is 0xe8.
+endif
+
+config UX_BUTTONS_ODROID_GO
+	bool "ODROID-GO buttons"
+	default y if UX_BOARD_ODROID_GO
+	depends on IDF_TARGET_ESP32
+	help
+	  The cross on ADC1 (GPIO34 and 35), A 32, B 33, SELECT 27,
+	  START 39, MENU 13, VOLUME 0.
+
+endmenu
