@@ -26,6 +26,10 @@ enum ux_kb_layout { UX_KB_US, UX_KB_FR };
  */
 ux_err_t ux_btkb_start(const char *name, enum ux_kb_layout layout);
 
+/* changes the layout, or tells it */
+void ux_btkb_layout(enum ux_kb_layout layout);
+enum ux_kb_layout ux_btkb_get_layout(void);
+
 /* the next byte typed, <0 if none; a key held repeats */
 int ux_btkb_key(void);
 

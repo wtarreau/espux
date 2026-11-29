@@ -394,6 +394,16 @@ out:
 	vTaskDelete(NULL);
 }
 
+void ux_btkb_layout(enum ux_kb_layout layout)
+{
+	lay = layout == UX_KB_FR ? &fr : &us;
+}
+
+enum ux_kb_layout ux_btkb_get_layout(void)
+{
+	return lay == &fr ? UX_KB_FR : UX_KB_US;
+}
+
 ux_err_t ux_btkb_start(const char *name, enum ux_kb_layout layout)
 {
 	static int started;

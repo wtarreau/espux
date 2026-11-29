@@ -309,6 +309,10 @@ kept in NVS.
         Starts Bluetooth in the background under the device name given,
         with UX_KB_US or UX_KB_FR, and reconnects the keyboard paired.
 
+    void ux_btkb_layout(enum ux_kb_layout layout)
+    enum ux_kb_layout ux_btkb_get_layout(void)
+        Changes the layout at any time / tells it.
+
     int ux_btkb_key(void)
         The next byte typed (<0 if none), as a terminal would send it:
         UTF-8, VT100 arrows, editing and function keys; a held key
