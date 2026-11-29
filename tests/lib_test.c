@@ -233,9 +233,30 @@ static void http_client_checks(void)
 	}
 }
 
+/* an application's page: "/t" gives the path and query, "/e" a 500, the
+ * rest the files
+ */
+static const char *h_page(void *arg, const char *path, const char *query, int *status,
+                          const char **type, int *len)
+{
+	static char body[64];
+
+	(void)arg;
+	if (!strcmp(path, "/e"))
+		*status = 500;
+	else if (strcmp(path, "/t"))
+		return NULL;
+	*type = "application/json";
+	*len = snprintf(body, sizeof(body), "{\"p\":\"%s\",\"q\":\"%s\"}", path, query);
+	return body;
+}
+
+static int hpage;               /* httpd_check() with h_page */
+
 static void httpd_check(const char *rq, int want, const char *in_out)
 {
-	struct ux_httpd h = { h_recv, h_send, h_open, h_read, h_close, NULL, hroot };
+	struct ux_httpd h = { h_recv, h_send, h_open, h_read, h_close, NULL, hroot,
+	                      hpage ? h_page : NULL };
 	char path[64];
 	int st;
 
@@ -825,6 +846,12 @@ int main(int argc, char **argv)
 	hroot = "";
 	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
 	httpd_check("GET / HTTP/1.0\r\n\r\n", 200, "text/html");
+	hpage = 1;
+	httpd_check("GET /t?a=1&b=%20 HTTP/1.0\r\n\r\n", 200,
+	            "Content-Type: application/json\r\nContent-Length: 26\r\n\r\n{\"p\":\"/t\",\"q\":\"a=1&b=%20\"}");
+	httpd_check("GET /e HTTP/1.0\r\n\r\n", 500, "HTTP/1.0 500 Internal Server Error\r\n");
+	httpd_check("HEAD /t HTTP/1.0\r\n\r\n", 200, "Content-Length: 17\r\n\r\n");
+	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
 	printf(fails ? "%d FAILED\n" : "all OK\n", fails);
 	return !!fails;
 }

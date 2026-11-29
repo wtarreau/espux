@@ -764,8 +764,18 @@ HTTP server: espux_http.h
         buf, len, ms): bytes, 0 when closed, < 0 on error or timeout;
         send()) and files (open(arg, path, &size): a handle, NULL if
         missing or a directory; read(), close()). Returns the status
-        sent (200, 400, 404, 405, 414) or < 0 if the connection failed;
-        the path asked for goes to req. e32shell's "httpd" runs it.
+        sent (200, 400, 404, 405, 414, or the page's) or < 0 if the
+        connection failed; the path asked for goes to req. One request
+        per call: connections served one after the other bound what
+        clients can make the application hold. e32shell's "httpd"
+        runs it.
+
+        h->page (may be NULL) makes pages instead of the files:
+        page(arg, path, query, &status, &type, &len) gets the decoded
+        path and the query as sent ("" if none) and returns the body of
+        len bytes, kept by the application until ux_httpd_serve()
+        returns, with status (200 when called, any 1xx-5xx) and type
+        (text/plain, up to 60 characters); NULL serves the files.
 
 
 PNG: espux_png.h

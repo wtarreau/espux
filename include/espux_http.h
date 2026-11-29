@@ -26,6 +26,14 @@ struct ux_httpd {
 	 * "" gives them without their leading '/' ("a.png", "" for "/")
 	 */
 	const char *root;
+	/* optional: a page made by the application for GET and HEAD, in
+	 * place of the files: path decoded, query as sent ("" if none). It
+	 * returns the body (*len bytes, which the application keeps until
+	 * ux_httpd_serve() returns), its *status (200 when called) and
+	 * *type (text/plain); NULL to serve the files instead.
+	 */
+	const char *(*page)(void *arg, const char *path, const char *query, int *status,
+	                    const char **type, int *len);
 };
 
 /* the request on connection s served (the application closes s then):
@@ -33,8 +41,10 @@ struct ux_httpd {
  * index.html; the path is URL-decoded, its query dropped, ".." refused.
  * The answer is HTTP/1.0, with Content-Type from the extension,
  * Content-Length and no caching (pictures drawn again). Returns the
- * status sent (200, 400, 404, 405, 414), or < 0 if the connection
- * failed; the path asked for goes to req (size bytes, may be NULL).
+ * status sent (200, 400, 404, 405, 414, or the page's), or < 0 if the
+ * connection failed; the path asked for goes to req (size bytes, may be
+ * NULL). One request per call: the application serves its connections
+ * one after the other, which bounds what a client can make it hold.
  */
 int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size);
 

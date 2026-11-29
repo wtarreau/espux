@@ -91,22 +91,30 @@ static char *put_dec(char *o, unsigned long v)
 static int head(const struct ux_httpd *h, int s, int status, const char *type, long len)
 {
 	static const struct { int st; const char *msg; } msgs[] = {
-		{ 200, "200 OK" }, { 400, "400 Bad Request" }, { 404, "404 Not Found" },
-		{ 405, "405 Method Not Allowed" }, { 414, "414 URI Too Long" },
+		{ 200, "OK" }, { 201, "Created" }, { 204, "No Content" },
+		{ 301, "Moved Permanently" }, { 302, "Found" }, { 304, "Not Modified" },
+		{ 400, "Bad Request" }, { 403, "Forbidden" }, { 404, "Not Found" },
+		{ 405, "Method Not Allowed" }, { 414, "URI Too Long" },
+		{ 500, "Internal Server Error" }, { 503, "Service Unavailable" },
 	};
-	char b[200], *o;
+	const char *msg = "Unknown";
+	char b[256], *o;
 	unsigned i;
 
-	for (i = 0; i < sizeof(msgs) / sizeof(msgs[0]) - 1 && msgs[i].st != status; i++)
-		;
+	for (i = 0; i < sizeof(msgs) / sizeof(msgs[0]); i++)
+		if (msgs[i].st == status)
+			msg = msgs[i].msg;
 	o = b;
 	strcpy(o, "HTTP/1.0 ");
-	o += strlen(o);
-	strcpy(o, msgs[i].msg);
+	o = put_dec(o + strlen(o), status);
+	*o++ = ' ';
+	strcpy(o, msg);
 	o += strlen(o);
 	strcpy(o, "\r\nServer: espux\r\nConnection: close\r\nCache-Control: no-cache\r\nContent-Type: ");
 	o += strlen(o);
-	strcpy(o, type);
+	/* a type of the application's page: cut, not overflowing */
+	strncpy(o, type, 60);
+	o[60] = 0;
 	o += strlen(o);
 	strcpy(o, "\r\nContent-Length: ");
 	o = put_dec(o + strlen(o), len);
@@ -167,7 +175,7 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 		return fail(h, s, 400, get);
 	e = strchr(p, '?');
 	if (e)
-		*e = 0;
+		*e++ = 0;
 	n = ux_url_dec(p, p, strlen(p));
 	p[n] = 0;
 	/* no way out of root: ".." refused as a component, NULs too */
@@ -176,6 +184,18 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 	for (q = p; (q = strstr(q, "..")); q += 2)
 		if (q[-1] == '/' && (!q[2] || q[2] == '/'))
 			return fail(h, s, 404, get);
+	if (h->page) {
+		const char *body, *type = "text/plain; charset=utf-8";
+		int st = 200, blen = 0;
+
+		body = h->page(h->arg, p, e ? e : "", &st, &type, &blen);
+		if (body) {
+			if (head(h, s, st, type, blen) < 0 ||
+			    (get && blen && h->send(h->arg, s, body, blen) != blen))
+				return -1;
+			return st;
+		}
+	}
 	plen = strlen(h->root);
 	if (plen + n + 11 >= (int)sizeof(path))
 		return fail(h, s, 414, get);
