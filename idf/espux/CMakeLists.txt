@@ -12,7 +12,7 @@ if(IDF_TARGET STREQUAL "esp8266")
 		INCLUDE_DIRS "../../include"
 		REQUIRES esp8266)
 else()
-	list(APPEND srcs "${S}/ramfs_esp.c" "${S}/spi_esp.c")
+	list(APPEND srcs "${S}/ramfs_esp.c" "${S}/spi_esp.c" "${S}/lcd_ili9341.c")
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "../../include"
 		REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_pcnt
