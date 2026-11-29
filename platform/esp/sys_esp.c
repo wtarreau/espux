@@ -185,6 +185,51 @@ ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size)
 	return e == ESP_OK ? UX_OK : UX_ENOENT;
 }
 
+ux_err_t ux_kv_del(const char *ns, const char *key)
+{
+	nvs_handle_t h;
+	esp_err_t e;
+
+	if (nvs_open(ns, NVS_READWRITE, &h) != ESP_OK)
+		return UX_ENOENT;
+	e = key ? nvs_erase_key(h, key) : nvs_erase_all(h);
+	if (e == ESP_OK)
+		e = nvs_commit(h);
+	nvs_close(h);
+	return e == ESP_OK ? UX_OK : e == ESP_ERR_NVS_NOT_FOUND ? UX_ENOENT : UX_EIO;
+}
+
+int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
+{
+	nvs_entry_info_t info;
+	nvs_iterator_t it;
+	int n = 0;
+
+	/* ESP-IDF 5 gives errors and takes the iterator by reference, the
+	 * ESP8266 SDK returns it, NULL at the end
+	 */
+#if UX_ESP_IDF
+	esp_err_t e = nvs_entry_find(NVS_DEFAULT_PART_NAME, ns, NVS_TYPE_STR, &it);
+
+	for (; e == ESP_OK; e = nvs_entry_next(&it)) {
+		nvs_entry_info(it, &info);
+		n++;
+		if (cb(arg, info.key))
+			break;
+	}
+#else
+	for (it = nvs_entry_find(NVS_DEFAULT_PART_NAME, ns, NVS_TYPE_STR); it;
+	     it = nvs_entry_next(it)) {
+		nvs_entry_info(it, &info);
+		n++;
+		if (cb(arg, info.key))
+			break;
+	}
+#endif
+	nvs_release_iterator(it);
+	return n;
+}
+
 ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
 {
 	nvs_handle_t h;

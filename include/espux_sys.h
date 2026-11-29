@@ -71,6 +71,16 @@ int ux_mem_ok(unsigned long addr, int len, int width, int write);
 ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size);
 ux_err_t ux_kv_set(const char *ns, const char *key, const char *val);
 
+/* key removed, or the whole namespace if key is NULL: UX_ENOENT if
+ * there was nothing, UX_EIO
+ */
+ux_err_t ux_kv_del(const char *ns, const char *key);
+
+/* cb() called with each key of ns (in no given order) until it returns
+ * non-zero: the number of keys seen, or UX_EIO
+ */
+int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg);
+
 #ifdef __cplusplus
 }
 #endif

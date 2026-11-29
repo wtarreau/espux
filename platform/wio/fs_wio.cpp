@@ -614,12 +614,92 @@ ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size)
 	return r;
 }
 
+/* buf (n bytes) written as the file */
+static ux_err_t kv_save(const char *buf, int n)
+{
+	char p[24];
+	FIL f;
+	UINT w;
+	ux_err_t r = UX_EIO;
+
+	p[0] = '0' + flash_drv;
+	p[1] = ':';
+	strcpy(p + 2, KV_FILE);
+	if (f_open(&f, p, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) {
+		if (f_write(&f, buf, n, &w) == FR_OK && (int)w == n)
+			r = UX_OK;
+		f_close(&f);
+		f_chmod(p, AM_HID, AM_HID);
+	}
+	return r;
+}
+
+ux_err_t ux_kv_del(const char *ns, const char *key)
+{
+	static char kv[KV_MAX];
+	int n, len, nl = strlen(ns), found = 0;
+	ux_err_t r = UX_EIO;
+	char *l, *e;
+
+	lock();
+	n = kv_load(kv, sizeof(kv));
+	if (n >= 0) {
+		if (key) {
+			if ((l = kv_find(kv, ns, key, &len))) {
+				memmove(l, l + len, n - (l - kv) - len + 1);
+				n -= len;
+				found = 1;
+			}
+		} else {
+			for (l = kv; *l; ) {
+				e = strchr(l, '\n');
+				len = e ? e + 1 - l : (int)strlen(l);
+				if (!strncmp(l, ns, nl) && l[nl] == '/') {
+					memmove(l, l + len, n - (l - kv) - len + 1);
+					n -= len;
+					found = 1;
+				} else
+					l += len;
+			}
+		}
+		r = !found ? UX_ENOENT : kv_save(kv, n);
+	}
+	unlock();
+	return r;
+}
+
+int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
+{
+	static char kv[KV_MAX];
+	char key[16], *l, *e;
+	int nl = strlen(ns), n = 0, kl;
+
+	lock();
+	if (kv_load(kv, sizeof(kv)) < 0) {
+		unlock();
+		return UX_EIO;
+	}
+	unlock();
+	for (l = kv; *l; l = *e ? e + 1 : e) {
+		e = l + strcspn(l, "\n");
+		if (strncmp(l, ns, nl) || l[nl] != '/')
+			continue;
+		kl = strcspn(l + nl + 1, "=\n");
+		if (kl > 15)
+			continue;
+		memcpy(key, l + nl + 1, kl);
+		key[kl] = 0;
+		n++;
+		if (cb(arg, key))
+			break;
+	}
+	return n;
+}
+
 ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
 {
 	static char kv[KV_MAX];
-	char p[24], *l;
-	FIL f;
-	UINT w;
+	char *l;
 	int n, len, add;
 	ux_err_t r = UX_EIO;
 
@@ -635,15 +715,7 @@ ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
 		add = strlen(ns) + strlen(key) + strlen(val) + 3;
 		if (n + add < (int)sizeof(kv)) {
 			n += sprintf(kv + n, "%s/%s=%s\n", ns, key, val);
-			p[0] = '0' + flash_drv;
-			p[1] = ':';
-			strcpy(p + 2, KV_FILE);
-			if (f_open(&f, p, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) {
-				if (f_write(&f, kv, n, &w) == FR_OK && (int)w == n)
-					r = UX_OK;
-				f_close(&f);
-				f_chmod(p, AM_HID, AM_HID);
-			}
+			r = kv_save(kv, n);
 		} else
 			r = UX_E2BIG;
 	}

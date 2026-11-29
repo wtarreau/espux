@@ -210,10 +210,18 @@ ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c) and the Wio Terminal
         Strings kept across restarts: NVS on ESP (after ux_nvs_init()),
         the hidden file /.espux_kv of the flash on the Wio (after
         ux_flash_mount()). UX_ENOENT, UX_E2BIG, UX_EIO.
+    ux_err_t ux_kv_del(const char *ns, const char *key)
+        The key removed, or all of ns if key is NULL. UX_ENOENT if there
+        was nothing, UX_EIO.
+    int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key),
+                   void *arg)
+        cb() called with each key of ns, in no given order, until it
+        returns non-zero: the number of keys seen, or UX_EIO.
 
-espux_rtos.h includes FreeRTOS's task, semaphore and queue headers from
-where each platform has them. UX_STACK(bytes) is the stack argument of
-xTaskCreate(): ESP-IDF counts bytes, the original FreeRTOS words.
+espux_rtos.h includes FreeRTOS's task, semaphore, queue and timer
+headers from where each platform has them. UX_STACK(bytes) is the
+stack argument of xTaskCreate(): ESP-IDF counts bytes, the original
+FreeRTOS words.
 
 
 Files: espux_fs.h
