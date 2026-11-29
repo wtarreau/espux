@@ -26,10 +26,17 @@ Principles
     each application.
 
   - Not tied to one build system: the headers and sources are plain C
-    (include/, src/), the ESP-IDF component in idf/ only lists them.
-    ESP8266_RTOS_SDK 3.4 builds them too (with #if for what it lacks),
-    and a Unix build of an application can link the portable parts
-    as a .a library.
+    (include/, lib/, platform/), the ESP-IDF component in idf/ only
+    lists them. ESP8266_RTOS_SDK 3.4 builds them too (with #if for what
+    it lacks), and "make" builds the portable parts and the Unix
+    platform as libespux.a (applications built with nolibc compile the
+    sources themselves).
+
+  - Two layers: lib/ is the portable code, which needs no hardware nor
+    system (character set and fonts, URL and JSON encoding, PNG
+    writing); platform/esp/ and platform/unix/ are the drivers of each
+    platform, which may rely on lib/ (the Unix display is a framebuffer
+    saved as PNG).
 
   - Safe by default: what the board uses (flash, PSRAM, display, SD
     card, console pins) is refused to the calls, so that a user typing
@@ -66,44 +73,51 @@ that the hardware calls refuse them.
 Contents
 --------
 
-    include/espux.h          platform detection, error codes, the break
-                             function of the calls which wait
-    include/espux_hw.h       GPIO modes, waiting for pins, pulses and edge
-    src/hw_esp.c             counting, DHT11/22 sensors, ADC in millivolts,
-                             PWM and I2C (not on ESP8266)
-    include/espux_spi.h      the SPI bus shared by the devices, and
-    src/spi_esp.c            transfers with the application's ones
-    include/espux_lcd.h      ILI9341 320x240 display: rectangles, text,
-    src/lcd_ili9341.c        framebuffers of palette indexes, backlight
-    include/espux_font.h     CP437 fonts 8x8 and 8x16, UTF-8 and Latin-1
-    src/font8x8.c            to CP437 (plain C, for Unix builds too);
-    src/font8x16.c           tools/mkfont.py makes the fonts from the
-    src/cp437.c              Linux console's
-    include/espux_buttons.h  the board's buttons (the ODROID-GO's) as a
-    src/buttons_esp.c        bit mask
-    include/espux_btkb.h     a Bluetooth Classic keyboard (ESP32): pairing,
-    src/btkb_esp.c           US and French layouts, VT100 keys
-    include/espux_storage.h  the flash's file system (LittleFS, SPIFFS on
-    src/storage_esp.c        ESP8266) and the SD card, removable
-    include/espux_ramfs.h    a RAM disk (ESP-IDF), a VFS of flat files in
-    src/ramfs_esp.c          PSRAM: "RAM:" in ebasic, /ram in e32shell
-    include/espux_console.h  the console on UART0 or USB Serial/JTAG
-    src/console_esp.c
-    include/espux_net.h      NVS, the Wi-Fi station (or QEMU's Ethernet),
-    src/net_esp.c            its address, the clock by SNTP
-    idf/espux/               the ESP-IDF / ESP8266_RTOS_SDK component and
-                             its Kconfig (the "espux board" menu)
-    doc/API.txt              the calls, their errors, and how an
-                             application uses them
+The headers, in include/:
+
+    espux.h          platform detection, error codes, the break function
+                     of the calls which wait
+  lib (portable, lib/):
+    espux_cp437.h    code page 437 and UTF-8                cp437.c
+    espux_font.h     CP437 fonts 8x8 and 8x16 (made from    font8x8.c
+                     the Linux console's by                 font8x16.c
+                     tools/mkfont.py)
+    espux_url.h      URL encoding                           url.c
+    espux_json.h     a value picked from JSON by its path,  json.c
+                     strings encoded for JSON
+    espux_png.h      a framebuffer of palette indexes as    png.c
+                     PNG (and to a file descriptor on Unix:
+                     platform/unix/png_fd.c)
+  ESP platform (platform/esp/):
+    espux_hw.h       GPIO modes, waiting for pins, pulses   hw_esp.c
+                     and edge counting, DHT11/22, ADC in
+                     millivolts, PWM and I2C (ESP32 family)
+    espux_spi.h      the SPI bus shared by the devices      spi_esp.c
+    espux_lcd.h      ILI9341 320x240 display: rectangles,   lcd_ili9341.c
+                     text, framebuffers, backlight
+    espux_buttons.h  the board's buttons (ODROID-GO's)      buttons_esp.c
+    espux_btkb.h     a Bluetooth Classic keyboard (ESP32)   btkb_esp.c
+    espux_storage.h  the flash's file system (LittleFS,     storage_esp.c
+                     SPIFFS on ESP8266), the SD card
+    espux_ramfs.h    a RAM disk in PSRAM (ESP-IDF)          ramfs_esp.c
+    espux_console.h  the console on UART0 or USB            console_esp.c
+    espux_net.h      NVS, the Wi-Fi station (or QEMU's      net_esp.c
+                     Ethernet), its address, SNTP
+
+    idf/espux/       the ESP-IDF / ESP8266_RTOS_SDK component and its
+                     Kconfig (the "espux board" menu)
+    Makefile         libespux.a for Unix; "make test" runs tests/
+    doc/API.txt      the calls, their errors, and how an application
+                     uses them
 
 Users: ebasic and e32shell, in their "espux" branches for now. Both
 have no drivers left: their ESP ports are their user interface over
 espux (commands, statements, messages).
 
-Planned: two visible layers, "lib" for the portable code which needs
-no hardware (fonts, URL and JSON encoding, HTTP, PNG writing; built for
-Unix too, as a library) and "platform" for the drivers, ESP's and a
-Unix one (whose display would be a framebuffer saved as PNG by the lib).
+Planned: the graphics of ebasic (lines, boxes, circles, painting, text
+with the fonts, scaled) and its LCD console in lib/, drawing in a
+framebuffer which the display driver sends, or which is saved as PNG;
+the HTTP client, and a small HTTP file server.
 
 
 License

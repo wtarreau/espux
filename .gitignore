@@ -1,0 +1,5 @@
+lib/*.o
+platform/unix/*.o
+libespux.a
+tests/run
+tests/out.png

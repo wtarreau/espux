@@ -23,6 +23,7 @@ Error codes
     UX_ENOMEM    out of memory
     UX_ENOENT    no such partition, card or keyboard
     UX_EINTR     stopped by the break function
+    UX_E2BIG     result too long for the buffer given
 
 They are negative, and do not depend on ESP-IDF's esp_err_t, so that
 the headers also serve an application's Unix build.
@@ -263,24 +264,95 @@ directly; the calls are locked. Colors are RGB565 in the order sent.
         w x h pixels of colors to send, within the screen.
 
 
-Fonts: espux_font.h (plain C)
------------------------------
+The lib: portable code
+----------------------
 
-    extern const uint8_t ux_font8x8[256 * 8], ux_font8x16[256 * 16]
-        The 256 characters of code page 437 (the IBM PC's: accents,
-        Greek, box drawing), one byte per row from the top, bit 7 on the
-        left, from the Linux console fonts (public domain) by
-        tools/mkfont.py.
+lib/ needs neither hardware nor system: the ESP component builds it,
+"make" builds it with the Unix platform as libespux.a, and applications
+built otherwise (nolibc, Arduino) compile its files themselves.
+
+
+Character set: espux_cp437.h
+----------------------------
+
+    unsigned ux_cp437_unicode(int c)
+    int ux_cp437_find(unsigned u)
+        The Unicode of CP437 code c (code page 437, the IBM PC's:
+        accents, Greek, box drawing) / the code of Unicode u, 0xff if
+        none (codes below 0x80 are their own).
 
     int ux_cp437_next(const char **s)
         The CP437 code of the character at *s, which moves past it:
         UTF-8, or one byte of Latin-1; 0xff when CP437 has none.
 
-    unsigned ux_cp437_unicode(int c)
-        The Unicode of CP437 code c.
+    long ux_utf8_get(int b, int (*get)(void *arg), void *arg)
+    int ux_utf8_put(char *buf, unsigned u)
+        The Unicode of the UTF-8 sequence starting with byte b, the
+        others read with get() (-1 if invalid) / the UTF-8 of u (up to
+        0xffff), its length.
 
-These files have no ESP dependency: ebasic's Unix and Wio Terminal
-builds compile them too.
+
+Fonts: espux_font.h
+-------------------
+
+    extern const uint8_t ux_font8x8[256 * 8], ux_font8x16[256 * 16]
+        The 256 characters of CP437, one byte per row from the top, bit
+        7 on the left, from the Linux console fonts (public domain) by
+        tools/mkfont.py.
+
+
+URL encoding: espux_url.h
+-------------------------
+
+    int ux_url_enc(char *o, int max, const char *s, int n)
+        The n bytes of s for a URL or a form: all but A-Z a-z 0-9 - _ .
+        ~ as %XX, in o (max bytes, not terminated). The length, or
+        UX_E2BIG.
+
+    int ux_url_dec(char *o, const char *s, int n)
+        %XX and '+' (a space) decoded into o, which may be s. The
+        length.
+
+
+JSON: espux_json.h
+------------------
+
+One value picked from a document by its path, without allocation: the
+document is read once, from memory or a stream, and only the value
+asked for is kept.
+
+    int ux_json_get(struct ux_json *j, const char *path, char *o, int max)
+        The application sets in *j the document (s, n), or the function
+        reading it (read(arg, buf, len): the bytes read, 0 at the end),
+        and the character set of its strings, cs (UX_CS_UTF8, or
+        UX_CS_CP437 for one byte per character as in ebasic). path is
+        "a.b[2].c" (members, array elements from 0), "" for the whole.
+        A string comes unescaped, a number, true, false, null as their
+        text, an object or an array as its JSON text without blanks, in
+        o (max bytes, not terminated). The length, UX_ENOENT if
+        missing, UX_EINVAL if malformed, UX_E2BIG.
+
+    int ux_json_enc(char *o, int max, const char *s, int n,
+                    enum ux_charset cs)
+        String s quoted and escaped for JSON, in ASCII (\uXXXX beyond,
+        surrogate pairs beyond 0xffff). The length, or UX_E2BIG.
+
+
+PNG: espux_png.h
+----------------
+
+    ux_err_t ux_png_write(ux_out_fn out, void *arg, const uint8_t *fb,
+                          int w, int h, int fb_w, int bpp,
+                          const uint32_t *pal)
+        The w x h pixels of a framebuffer of palette indexes (bpp 4 or
+        8, the high nibble on the left, fb_w pixels per row; the layout
+        of ux_lcd_draw_indexed()) with the 1 << bpp colors of pal
+        (0xRRGGBB), as an indexed PNG image given to out(arg, buf, n)
+        (< 0 on error: UX_EIO). The data goes in uncompressed deflate
+        blocks: no zlib, about the framebuffer's size at 8 bpp.
+
+    ux_err_t ux_png_write_fd(int fd, ...)
+        (Unix platform) the same written to file descriptor fd.
 
 
 Buttons: espux_buttons.h (ESP-IDF only)

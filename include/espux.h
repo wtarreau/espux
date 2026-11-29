@@ -31,6 +31,7 @@ typedef int ux_err_t;
 #define UX_ENOMEM    -6     /* out of memory */
 #define UX_ENOENT    -7     /* no such partition, device or file */
 #define UX_EINTR     -8     /* stopped by the break function */
+#define UX_E2BIG     -9     /* result too long for the buffer given */
 
 /* polled by the calls which wait, with its argument (a shell's context):
  * non-zero stops them (^C typed). NULL: none.
