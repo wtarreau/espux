@@ -16,6 +16,8 @@ if(IDF_TARGET STREQUAL "esp8266")
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "../../include"
 		REQUIRES esp8266 spiffs nvs_flash lwip tcpip_adapter)
+	# the Wi-Fi libraries' INFO lines dropped (net_esp.c)
+	target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ets_printf")
 else()
 	list(APPEND srcs "${S}/ramfs_esp.c" "${S}/spi_esp.c" "${S}/lcd_ili9341.c"
 	                 "${S}/buttons_esp.c" "${S}/btkb_esp.c")

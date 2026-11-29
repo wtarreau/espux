@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <stdarg.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
@@ -165,6 +166,39 @@ long ux_wifi_need(void)
 	return WIFI_NEED + (net_done ? 0 : NET_NEED);
 }
 
+#if !UX_ESP_IDF
+/* The ESP8266 libraries print some INFO lines ("I (807790) wifi:state:
+ * 0 -> 2 (b0)", "connected with...") with ets_printf() and no level at
+ * all. The link wraps ets_printf (idf/espux/CMakeLists.txt): what starts
+ * as those lines, in green, is dropped, the rest printed as by the SDK's
+ * ets_printf(). In IRAM as that one may be: it may run with the flash
+ * cache off.
+ */
+int ets_vprintf(const char *fmt, va_list ap);
+
+int IRAM_ATTR __wrap_ets_printf(const char *fmt, ...)
+{
+	static const char info[] = "\033[0;32mI (";
+	va_list ap;
+	int ret, i;
+
+#ifdef CONFIG_ETS_PRINTF_EXIT_WHEN_FLASH_RW
+	extern uint8_t FlashIsOnGoing;
+
+	if (FlashIsOnGoing)
+		return -1;
+#endif
+	for (i = 0; info[i] && fmt[i] == info[i]; i++)
+		;
+	if (!info[i])
+		return 0;
+	va_start(ap, fmt);
+	ret = ets_vprintf(fmt, ap);
+	va_end(ap);
+	return ret;
+}
+#endif
+
 ux_err_t ux_wifi_start(void)
 {
 	wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
@@ -198,10 +232,10 @@ ux_err_t ux_wifi_start(void)
 		e = esp_wifi_init(&cfg);
 		if (e == ESP_OK) {
 			wifi_init_done = 1;
-			/* the libraries print their INFO lines ("state: 0 -> 2",
-			 * "connected with...") with printf(), filtered by their
-			 * own level and not by esp_log's tags: at INFO unless
-			 * the SDK's "Wi-Fi debug log" sets it
+			/* some of the libraries' messages are filtered by
+			 * their own level, not by esp_log's tags: at INFO
+			 * unless the SDK's "Wi-Fi debug log" sets it (the
+			 * others, see __wrap_ets_printf() below)
 			 */
 #if !CONFIG_ESP8266_WIFI_DEBUG_LOG_ENABLE
 			esp_wifi_internal_set_log_level(WIFI_LOG_ERROR);
