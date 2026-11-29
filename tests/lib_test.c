@@ -13,6 +13,7 @@
 #include "espux_vt.h"
 #include "espux_font.h"
 #include "espux_seg7.h"
+#include "espux_debounce.h"
 #include "espux_oled.h"
 
 static int fails;
@@ -372,6 +373,45 @@ static int same(const struct ux_fb *f, int x, int y, const char *const *pic, int
 	return ok;
 }
 
+/* a button pressed at 0 and polled every 10 ms along a script of levels
+ * (one per poll): the events by name, joined by spaces
+ */
+static void deb_run(const char *what, const char *levels, int repeat_ms, const char *want)
+{
+	struct ux_deb b;
+	char got[256];
+	unsigned long t = 1000;
+	int n = 0, e;
+
+	ux_deb_init(&b, 0);
+	b.repeat_ms = repeat_ms;
+	got[0] = 0;
+	for (; *levels; levels++, t += 10) {
+		e = ux_deb_poll(&b, *levels - '0', t);
+		if (e != UX_DEB_NONE && n < 200)
+			n += snprintf(got + n, sizeof(got) - n, "%s%s", n ? " " : "", ux_deb_name(e));
+	}
+	check(what, got, n, want);
+}
+
+static void deb_checks(void)
+{
+	char l[400];
+
+	/* bounces shorter than 50 ms are ignored */
+	deb_run("deb bounce", "1101011111", 200, "");
+	/* a short press: seen after 50 ms of stable 0 */
+	deb_run("deb short", "1110000000000001111111", 200, "press release");
+	/* a bouncy press and release */
+	deb_run("deb bouncy", "11010000000000100111111111", 200, "press release");
+	/* 1 s held: long, then repeats every 200 ms, released: stop */
+	memset(l, '0', 160);
+	memcpy(l + 160, "11111111", 9);
+	deb_run("deb long", l, 200, "press long repeat repeat stop");
+	/* no repeat */
+	deb_run("deb norepeat", l, 0, "press long stop");
+}
+
 /* 7-segment characters: iot-alarm's doc/digits.txt pixel for pixel */
 static void seg7_checks(void)
 {
@@ -675,6 +715,7 @@ int main(int argc, char **argv)
 	}
 	gfx1_checks();
 	seg7_checks();
+	deb_checks();
 	oled_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");

@@ -104,6 +104,8 @@ The headers, in include/:
     espux_vt.h       a VT100 text terminal in a framebuffer vt.c
     espux_seg7.h     7-segment characters of any size in a  seg7.c
                      framebuffer (big clock digits)
+    espux_debounce.h a debounced push button as events:    debounce.c
+                     press, release, long, repeat, stop
     espux_png.h      a framebuffer of palette indexes as    png.c
                      PNG (and to a file descriptor on Unix:
                      platform/unix/png_fd.c)

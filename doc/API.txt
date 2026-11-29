@@ -571,6 +571,28 @@ A clock in big digits:
         }
 
 
+Debounced buttons: espux_debounce.h
+-----------------------------------
+
+A push button followed by polling, without task, timer or pin access:
+the application reads the pin and calls, every 10 ms or so,
+
+    void ux_deb_init(struct ux_deb *b, int active)
+    enum ux_deb_event ux_deb_poll(struct ux_deb *b, int level,
+                                  unsigned long now)
+    const char *ux_deb_name(enum ux_deb_event e)
+
+active is the level when pressed (0 for a button to the ground with a
+pull-up), now milliseconds of any clock (it may wrap). Each call gives
+one event: UX_DEB_PRESS once the level was stable for stable_ms (50),
+UX_DEB_LONG long_ms (1000) after the press, then UX_DEB_REPEAT every
+repeat_ms (200; 0: none) while held, and at the release
+UX_DEB_RELEASE after a short press or UX_DEB_STOP after UX_DEB_LONG,
+so that a release always means a short press. The timings are fields
+of struct ux_deb, which may be changed after ux_deb_init(). The names
+are "press", "release", "long", "repeat" and "stop".
+
+
 URL encoding: espux_url.h
 -------------------------
 
