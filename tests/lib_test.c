@@ -59,7 +59,7 @@ static int hpos, hlen;
 
 static int h_recv(void *a, int s, void *buf, int len, int ms)
 {
-	(void)a, (void)s, (void)ms;
+	(void)a, (void)s, (void)ms, (void)len;
 	if (!hreq[hpos])
 		return 0;
 	*(char *)buf = hreq[hpos++];
@@ -90,7 +90,7 @@ static void *h_open(void *a, const char *path, long *size)
 
 static int h_read(void *a, void *f, void *buf, int len)
 {
-	(void)a, (void)f;
+	(void)a, (void)f, (void)len;
 	if (h_fpos)
 		return 0;
 	memcpy(buf, "hello", 5);

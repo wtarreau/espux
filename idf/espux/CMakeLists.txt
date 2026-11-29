@@ -7,7 +7,7 @@
 set(L ../../lib)
 set(S ../../platform/esp)
 set(srcs "${L}/cp437.c" "${L}/font8x8.c" "${L}/font8x16.c" "${L}/url.c" "${L}/json.c" "${L}/png.c"
-         "${L}/gfx_fb.c" "${L}/httpd.c"
+         "${L}/gfx_fb.c" "${L}/httpd.c" "${L}/vt.c"
          "${S}/hw_esp.c" "${S}/storage_esp.c" "${S}/console_esp.c" "${S}/net_esp.c")
 
 if(IDF_TARGET STREQUAL "esp8266")

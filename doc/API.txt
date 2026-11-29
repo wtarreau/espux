@@ -386,6 +386,29 @@ asked for is kept.
         surrogate pairs beyond 0xffff). The length, or UX_E2BIG.
 
 
+Terminal: espux_vt.h
+--------------------
+
+A text terminal drawn in a framebuffer of espux_gfx.h (ebasic's LCD
+console, which only adds its keys and console switching around it): the
+VT100 subset of full-screen editors (cursor moves, ESC[J and ESC[K,
+scrolling region, ESC[L and ESC[M, colors 0-15 by SGR, ESC[?25l/h), with
+the CP437 characters of the 8x8 or 8x16 font.
+
+    void ux_vt_init(struct ux_vt *v, struct ux_fb *f, int fh)
+        f->w / 8 columns, f->h / fh rows, white on black; nothing is
+        cleared. The framebuffer may be the graphics' one too.
+    void ux_vt_write(struct ux_vt *v, const void *s, int n)
+        Draws the bytes, then flushes f (ux_fb_flush()).
+    int ux_vt_reply(struct ux_vt *v)
+        The next byte of the answer to ESC[6n, -1 if none: to give to
+        the application as typed.
+    void ux_vt_cursor(struct ux_vt *v, int on)
+        Shows or removes the cursor (the two bottom pixel rows of its
+        cell), to blink it while waiting for keys; v->hidden tells if
+        ESC[?25l asked for none.
+
+
 HTTP server: espux_http.h
 -------------------------
 
