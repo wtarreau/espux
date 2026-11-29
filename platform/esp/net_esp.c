@@ -27,6 +27,7 @@
 #else
 #include "tcpip_adapter.h"
 #include "lwip/apps/sntp.h"
+#include "esp_private/wifi.h"   /* esp_wifi_internal_set_log_level() */
 #endif
 
 #define GOT_IP  BIT0
@@ -195,8 +196,17 @@ ux_err_t ux_wifi_start(void)
 		}
 #else
 		e = esp_wifi_init(&cfg);
-		if (e == ESP_OK)
+		if (e == ESP_OK) {
 			wifi_init_done = 1;
+			/* the libraries print their INFO lines ("state: 0 -> 2",
+			 * "connected with...") with printf(), filtered by their
+			 * own level and not by esp_log's tags: at INFO unless
+			 * the SDK's "Wi-Fi debug log" sets it
+			 */
+#if !CONFIG_ESP8266_WIFI_DEBUG_LOG_ENABLE
+			esp_wifi_internal_set_log_level(WIFI_LOG_ERROR);
+#endif
+		}
 #endif
 		if (e != ESP_OK)
 			return e == ESP_ERR_NO_MEM ? UX_ENOMEM : UX_EIO;
