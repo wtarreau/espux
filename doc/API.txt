@@ -406,6 +406,80 @@ Console: espux_console.h
         sent; UX_ENOTSUP on USB.
 
 
+Network: espux_net.h
+--------------------
+
+NVS, the Wi-Fi station (or QEMU's Ethernet), its address and the clock,
+on ESP-IDF and the ESP8266. The sockets are lwIP's, used directly. The
+calls also act on a network the application set up itself (e32shell
+embedded in another firmware): they use the Wi-Fi driver and the default
+event loop, whoever started them.
+
+    ux_err_t ux_nvs_init(int erase)
+        NVS, where Wi-Fi keeps its settings and the Bluetooth keyboard
+        its pairing. Full or of a newer format: erased if erase (the
+        application owns the partition), else UX_EIO (on the ODROID-GO
+        it may be the launcher's). UX_ENOENT without "nvs" partition.
+
+    ux_err_t ux_net_init(void)
+        The network stack and the default event loop, once, kept if the
+        application created them. The other calls do it when needed.
+
+    long ux_wifi_need(void)
+    ux_err_t ux_wifi_start(void)
+        The internal RAM the station needs (about 50 kB, 24 kB in one
+        block; 0 once started) / the station initialized (unless the
+        application did it) and started, nothing joined. The memory is
+        checked first: a failure halfway would not give it all back.
+        UX_ENOMEM, UX_ENOENT (no NVS), UX_EIO. The driver's messages are
+        silenced: the errors are returned.
+
+    ux_err_t ux_eth_qemu_start(void)
+        QEMU's open_eth card instead of Wi-Fi, for tests; UX_ENOTSUP
+        without CONFIG_ETH_USE_OPENETH.
+
+    ux_err_t ux_wifi_join(const char *ssid, const char *key)
+        Joins ssid (key NULL or "": open), which the driver saves for the
+        next boots, or the saved network if ssid is NULL (UX_ENOENT if
+        none); returns at once. Joined again after a loss until
+        ux_wifi_leave(). An access point of the application stays up.
+        UX_EBUSY if Wi-Fi is not initialized, UX_EINVAL.
+
+    ux_err_t ux_wifi_leave(int forget)
+    ux_err_t ux_wifi_stop(void)
+        Leaves the network, forgotten if forget / and stops the radio.
+
+    ux_err_t ux_net_wait(long ms, ux_break_fn brk, void *arg)
+        Waits for an address on the station or the Ethernet: UX_OK,
+        UX_ETIMEOUT (still trying), UX_EINTR.
+
+    uint32_t ux_net_ip(int sta)
+    char *ux_ip_str(char *buf, uint32_t addr)
+        The station's address (sta) or the first one of the station,
+        Ethernet, access point, in network order, 0 without / as text
+        in 16 bytes.
+
+    ux_err_t ux_wifi_info(struct ux_wifi_info *i)
+        ssid (to join, "" none), on (joined again after a loss),
+        connected, then channel and rssi; UX_EBUSY if not initialized.
+
+    int ux_wifi_scan(struct ux_wifi_ap *ap, int max)
+        The networks around (about 2 s), strongest first: ssid, rssi,
+        channel, auth ("open", "WPA2"...). Their number, or UX_EBUSY
+        if the station is not started, UX_EIO, UX_ENOMEM.
+
+    ux_err_t ux_ntp_start(const char *server)
+    void ux_ntp_stop(void)
+    const char *ux_ntp_server(void)
+        The clock from server, asked again at each new address and every
+        hour / stopped / the server, NULL when off. TZ is the
+        application's.
+
+    int ux_time_set(void)
+    ux_err_t ux_time_wait(long ms, ux_break_fn brk, void *arg)
+        1 once the clock is set (after 2024) / waits for it.
+
+
 Using it from an application
 ----------------------------
 

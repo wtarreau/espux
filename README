@@ -89,6 +89,8 @@ Contents
     src/ramfs_esp.c          PSRAM: "RAM:" in ebasic, /ram in e32shell
     include/espux_console.h  the console on UART0 or USB Serial/JTAG
     src/console_esp.c
+    include/espux_net.h      NVS, the Wi-Fi station (or QEMU's Ethernet),
+    src/net_esp.c            its address, the clock by SNTP
     idf/espux/               the ESP-IDF / ESP8266_RTOS_SDK component and
                              its Kconfig (the "espux board" menu)
     doc/API.txt              the calls, their errors, and how an
@@ -98,8 +100,10 @@ Users: ebasic and e32shell, in their "espux" branches for now. Both
 have no drivers left: their ESP ports are their user interface over
 espux (commands, statements, messages).
 
-Planned: Wi-Fi and the time, which both applications still set up on
-their own; a Unix build of the portable parts (fonts) as a library.
+Planned: two visible layers, "lib" for the portable code which needs
+no hardware (fonts, URL and JSON encoding, HTTP, PNG writing; built for
+Unix too, as a library) and "platform" for the drivers, ESP's and a
+Unix one (whose display would be a framebuffer saved as PNG by the lib).
 
 
 License
