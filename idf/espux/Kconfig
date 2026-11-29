@@ -4,7 +4,9 @@
 # ux_sd_init(NULL), ux_buttons_open(). An application embedding espux with
 # devices of its own leaves "Generic" and passes its settings.
 menu "espux board"
-	depends on !IDF_TARGET_ESP8266
+
+# the SD card and the display on the SPI bus: ESP-IDF only
+if !IDF_TARGET_ESP8266
 
 choice UX_BOARD
 	prompt "Board"
@@ -141,6 +143,45 @@ config UX_LCD_MADCTL
 	  vertically and 0x80 horizontally; 0x08 selects BGR panels.
 	  Toggle 0x40 if it is upside down, 0x80 if mirrored, 0x08 if
 	  red and blue are swapped. The ODROID-GO's is 0xe8.
+endif
+
+endif
+
+config UX_OLED_SSD1306
+	bool "SSD1306 OLED on I2C"
+	help
+	  A monochrome OLED panel (128x32, 128x64 or 64x32) on the I2C bus,
+	  drawn by drivers/ssd1306.c (espux_oled.h). The application opens
+	  the bus on these pins.
+
+if UX_OLED_SSD1306
+config UX_OLED_W
+	int "OLED width (128 or 64)"
+	range 64 128
+	default 128
+
+config UX_OLED_H
+	int "OLED height (32 or 64)"
+	range 32 64
+	default 32
+
+config UX_OLED_ADDR
+	hex "OLED I2C address"
+	default 0x3c
+
+config UX_OLED_SDA
+	int "OLED I2C SDA pin"
+	default 4 if IDF_TARGET_ESP8266
+	default 21
+
+config UX_OLED_SCL
+	int "OLED I2C SCL pin"
+	default 5 if IDF_TARGET_ESP8266
+	default 22
+
+config UX_OLED_FLIP
+	bool "OLED rotated by 180 degrees"
+	default n
 endif
 
 config UX_BUTTONS_ODROID_GO
