@@ -204,6 +204,28 @@ void ux_gfx_circle(struct ux_fb *f, int x, int y, int r, int c)
 	}
 }
 
+/* the circle's points joined by rows */
+void ux_gfx_disc(struct ux_fb *f, int x, int y, int r, int c)
+{
+	int dx = r, dy = 0, e = 1 - r;
+
+	if (r < 0)
+		return;
+	while (dx >= dy) {
+		ux_gfx_boxf(f, x - dx, y + dy, x + dx, y + dy, c);
+		ux_gfx_boxf(f, x - dx, y - dy, x + dx, y - dy, c);
+		ux_gfx_boxf(f, x - dy, y + dx, x + dy, y + dx, c);
+		ux_gfx_boxf(f, x - dy, y - dx, x + dy, y - dx, c);
+		dy++;
+		if (e < 0)
+			e += 2 * dy + 1;
+		else {
+			dx--;
+			e += 2 * (dy - dx) + 1;
+		}
+	}
+}
+
 ux_err_t ux_gfx_paint(struct ux_fb *f, int x, int y, int c, int bd, int16_t *base, int n)
 {
 	int16_t *sp = base, *lim = base + n - 2;

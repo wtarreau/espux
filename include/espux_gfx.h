@@ -117,6 +117,11 @@ void ux_gfx_box(struct ux_fb *f, int x0, int y0, int x1, int y1, int c);
 void ux_gfx_boxf(struct ux_fb *f, int x0, int y0, int x1, int y1, int c);
 void ux_gfx_circle(struct ux_fb *f, int x, int y, int r, int c);
 
+/* a disc: the circle of radius r and its inside (radius 2: 5x5 pixels
+ * less the corners)
+ */
+void ux_gfx_disc(struct ux_fb *f, int x, int y, int r, int c);
+
 /* fills with c from x,y the pixels neither of color border nor already
  * c (border = c: the area of the color at x,y... up to c), scanline by
  * scanline; the seeds go in stack (n int16_t, the application's memory:

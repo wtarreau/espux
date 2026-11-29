@@ -12,6 +12,7 @@
 #include "espux_http.h"
 #include "espux_vt.h"
 #include "espux_font.h"
+#include "espux_seg7.h"
 
 static int fails;
 
@@ -354,6 +355,94 @@ static void gfx1_checks(void)
 		fails++, printf("FAIL vt 1 bpp odd width\n");
 }
 
+/* the pixels of w x h at x,y compared to a picture ('#' lit) */
+static int same(const struct ux_fb *f, int x, int y, const char *const *pic, int w, int h)
+{
+	int i, j, ok = 1;
+
+	for (j = 0; j < h; j++)
+		for (i = 0; i < w; i++)
+			if (ux_gfx_get(f, x + i, y + j) != (pic[j][i] == '#'))
+				ok = 0;
+	if (!ok)
+		for (j = 0; j < h; j++, putchar('\n'))
+			for (i = 0; i < w; i++)
+				putchar(ux_gfx_get(f, x + i, y + j) ? '#' : '.');
+	return ok;
+}
+
+/* 7-segment characters: iot-alarm's doc/digits.txt pixel for pixel */
+static void seg7_checks(void)
+{
+	static const char *const eight[25] = {
+		"..########..", ".##########.", "############", "###......###",
+		"###......###", "###......###", "###......###", "###......###",
+		"###......###", "############", ".##########.", "############",
+		"###......###", "###......###", "###......###", "###......###",
+		"###......###", "###......###", "############", ".##########.",
+		"..########..", "............", "..########..", ".##########.",
+		"..########..",
+	};
+	static const char *const colon[25] = {
+		"............", "............", "............", "....###.....",
+		"...#####....", "...#####....", "...#####....", "....###.....",
+		"............", "............", "............", "....###.....",
+		"...#####....", "...#####....", "...#####....", "....###.....",
+		"............", "............", "............", "............",
+		"............", "............", "............", "............",
+		"............",
+	};
+	static const char *const one[21] = {
+		"............", "..........#.", ".........###", ".........###",
+		".........###", ".........###", ".........###", ".........###",
+		".........###", ".........###", "..........#.", ".........###",
+		".........###", ".........###", ".........###", ".........###",
+		".........###", ".........###", ".........###", "..........#.",
+		"............",
+	};
+	static uint8_t px[128 * 32 / 8];
+	uint32_t pal[2];
+	struct ux_seg7_dim d;
+	struct ux_fb f;
+	int x;
+
+	ux_fb_init(&f, px, 128, 32, 1, pal, NULL, NULL);
+	ux_fb_palette_default(&f);
+	ux_seg7_dim(0, &d);
+	if (d.w != 12 || d.h != 21 || d.uh != 25 || d.adv != 13)
+		fails++, printf("FAIL seg7 dim %d %d %d %d\n", d.w, d.h, d.uh, d.adv);
+	ux_seg7_dim(UX_SEG7_SIZE(36, 12), &d);
+	if (d.w != 48 || d.h != 84 || d.uh != 100 || d.adv != 52)
+		fails++, printf("FAIL seg7 dim big %d %d %d %d\n", d.w, d.h, d.uh, d.adv);
+
+	memset(px, 0, sizeof(px));
+	x = ux_seg7_str(&f, 1, 2, "8:1\xc2\xb0", 0, 1, -1, 0);
+	if (x != 1 + 4 * 13)
+		fails++, printf("FAIL seg7 str advance %d\n", x);
+	if (!same(&f, 1, 2, eight, 12, 25))
+		fails++, printf("FAIL seg7 '8' underlined\n");
+	if (!same(&f, 14, 2, colon, 12, 25))
+		fails++, printf("FAIL seg7 ':'\n");
+	if (!same(&f, 27, 2, one, 12, 21))
+		fails++, printf("FAIL seg7 '1'\n");
+	/* the degree sign is the upper square: segments 0, 1, 5, 6 */
+	if (ux_gfx_get(&f, 40 + 5, 2) != 1 || ux_gfx_get(&f, 40 + 5, 2 + 12) != 0 ||
+	    ux_gfx_get(&f, 40 + 5, 2 + 10) != 1 || ux_gfx_get(&f, 40, 2 + 15) != 0)
+		fails++, printf("FAIL seg7 degree\n");
+	/* a cell cleared to bg: the underline of '_' shows where '8' was */
+	ux_seg7_char(&f, 1, 2, '_', 0, 1, 0, 0);
+	if (count_px(&f, 1) == 0 || ux_gfx_get(&f, 1 + 5, 2) != 0 || ux_gfx_get(&f, 1 + 5, 2 + 20) != 1 ||
+	    ux_gfx_get(&f, 1 + 5, 2 + 23) != 0)
+		fails++, printf("FAIL seg7 bg\n");
+	/* the hex letters of both cases alike, the dot at the bottom */
+	if (ux_seg7_segs('b') != ux_seg7_segs('B') || ux_seg7_segs('E') != 0x79 || ux_seg7_segs('K') != 0)
+		fails++, printf("FAIL seg7 segs\n");
+	memset(px, 0, sizeof(px));
+	ux_seg7_char(&f, 0, 0, '.', 0, 1, -1, 0);
+	if (count_px(&f, 1) != 21 || ux_gfx_get(&f, 5, 20) != 1 || ux_gfx_get(&f, 5, 15) != 0)
+		fails++, printf("FAIL seg7 '.'\n");
+}
+
 int main(int argc, char **argv)
 {
 	static const char *d = "{ \"a\": {\"b\": [1, \"x\\\"y\", {\"c\": true}]}, \"s\": \"\\u00e9t\\u00e9 \\ud83d\\ude00\","
@@ -448,6 +537,7 @@ int main(int argc, char **argv)
 		(void)fl;
 	}
 	gfx1_checks();
+	seg7_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");
 	httpd_check("HEAD /pic.png HTTP/1.0\r\n\r\n", 200, "Content-Length: 5\r\n\r\n");

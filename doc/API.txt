@@ -337,8 +337,9 @@ PNG.
         A pixel set, clipped / its color, -1 outside (inline).
 
     ux_gfx_line(f, x0, y0, x1, y1, c), ux_gfx_box(...), ux_gfx_boxf(...)
-    ux_gfx_circle(f, x, y, r, c)
-        A line, the outline of a box, a filled box, a circle.
+    ux_gfx_circle(f, x, y, r, c), ux_gfx_disc(f, x, y, r, c)
+        A line, the outline of a box, a filled box, a circle, a disc
+        (the circle and its inside).
 
     ux_err_t ux_gfx_paint(f, x, y, c, border, int16_t *stack, int n)
         Fills with c from x,y the pixels neither of color border nor c;
@@ -352,6 +353,59 @@ PNG.
         Latin-1 if utf8) with the 8x8 or 8x16 font (fh), scale x scale
         pixels per dot, bg < 0 transparent; the text returns the x after
         it.
+
+
+7-segment characters: espux_seg7.h
+----------------------------------
+
+Big digits drawn in a framebuffer of espux_gfx.h, as on a 7-segment
+display: a clock on a small OLED. The default size is iot-alarm's:
+segments 3 pixels thick whose ends are 9 pixels apart, characters of
+12x21 pixels, an optional underline (a cursor while setting the time)
+on rows 22-24, characters 13 pixels apart. Adjacent segments share
+their bevelled ends; ':' and '.' are discs.
+
+     0000      Segments, as the bits of a mask; bit 7 is the
+    5    1     underline.
+    5    1
+     6666
+    4    2
+    4    2
+     3333
+
+     7777
+
+size is 0 or 1 for the default, 2 to 255 for that many times bigger
+(e.g. 4 on a 320x240 LCD: 48x84), or UX_SEG7_SIZE(len, thick) for
+segments whose ends are len apart and thick pixels thick. A character
+is len + thick wide, 2 len + thick high; the gap after it and before
+the underline is (thick + 2) / 3.
+
+    void ux_seg7_dim(int size, struct ux_seg7_dim *d)
+        d->w and d->h of a character, d->uh with the underline, d->adv
+        from a character to the next.
+
+    int ux_seg7_segs(int c)
+        The segments of character c (Latin-1 / Unicode), 0 if none:
+        0-9, A-F of both cases (A b C d E F), G g H h I i J j L l N n
+        O o P p Q q R r S s T t U u Y y, ' ', '-', '_', '=', '"', ''',
+        '[', ']', '?' and the degree sign 0xB0. K M V W X Z and the
+        others are blanks.
+
+    void ux_seg7_draw(f, x, y, int segs, int size, int fg)
+        The segments of mask segs, top left corner at x,y.
+
+    int ux_seg7_char(f, x, y, int c, int size, int fg, int bg,
+                     int underline)
+        Character c (also ':' and '.'), its cell (d.adv x d.uh) first
+        cleared to bg unless bg < 0, underlined if underline is not 0.
+        Returns d.adv.
+
+    int ux_seg7_str(f, x, y, const char *s, int size, int fg, int bg,
+                    int uidx)
+        The characters of s (UTF-8, or else Latin-1 bytes: "12:34",
+        "21.5\xc2\xb0"), character uidx (from 0, < 0: none)
+        underlined. Returns the x after the text.
 
 
 URL encoding: espux_url.h
