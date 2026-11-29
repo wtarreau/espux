@@ -29,5 +29,12 @@ typedef int ux_err_t;
 #define UX_ETIMEOUT  -4     /* no answer at all */
 #define UX_EIO       -5     /* wrong or no answer on a bus */
 #define UX_ENOMEM    -6     /* out of memory */
+#define UX_ENOENT    -7     /* no such partition, device or file */
+#define UX_EINTR     -8     /* stopped by the break function */
+
+/* polled by the calls which wait, with its argument (a shell's context):
+ * non-zero stops them (^C typed). NULL: none.
+ */
+typedef int (*ux_break_fn)(void *arg);
 
 #endif

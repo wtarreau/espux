@@ -44,9 +44,6 @@ enum ux_edge { UX_RISE, UX_FALL, UX_ANY };
 /* the lock of the calls, at startup before any other call */
 void ux_hw_init(void);
 
-/* polled by the waiting calls with its argument: non-zero stops them */
-typedef int (*ux_break_fn)(void *arg);
-
 /* the pins of mask (bit n for GPIO n) refused from now on */
 void ux_pin_reserve(uint64_t mask);
 
@@ -79,6 +76,17 @@ ux_err_t ux_pulse(int n, int level, long ms, long *us, ux_break_fn brk, void *ar
  */
 ux_err_t ux_count(int n, long ms, enum ux_edge edge, unsigned long *count,
                    ux_break_fn brk, void *arg);
+
+/* waits for cond on one of the n pins (1 to UX_WAIT_PINS), by
+ * interrupt so that short pulses count: an edge, or a level (one already
+ * there returns at once). *pin gets the one which fired. UX_ETIMEOUT
+ * after ms (forever if < 0), UX_EINTR on a break. The pins are watched as
+ * they are (inputs or outputs).
+ */
+#define UX_WAIT_PINS 8
+enum ux_wait { UX_W_RISE, UX_W_FALL, UX_W_ANY, UX_W_LOW, UX_W_HIGH };
+ux_err_t ux_pin_wait(const int *pins, int n, enum ux_wait cond, long ms, int *pin,
+                     ux_break_fn brk, void *arg);
 
 /* *t10, *h10: temperature and humidity in tenths from a DHT22 (AM2302)
  * or DHT11 (type 22 or 11) on pin n; a reading within 2 s of the last

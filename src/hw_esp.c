@@ -230,8 +230,13 @@ static int isr_service(void)
 {
 	int e;
 
+	/* the application may have installed it, which the driver would
+	 * complain about
+	 */
 	if (!isr_ready) {
+		esp_log_level_set("gpio", ESP_LOG_NONE);
 		e = gpio_install_isr_service(0);
+		esp_log_level_set("gpio", ESP_LOG_ERROR);
 		isr_ready = e == ESP_OK || e == ESP_ERR_INVALID_STATE;
 	}
 	return isr_ready ? 0 : -1;
@@ -364,6 +369,100 @@ ux_err_t ux_count(int n, long ms, enum ux_edge edge, unsigned long *count,
 #endif
 	*count = c;
 	return UX_OK;
+}
+
+/* ---- waiting for pins ---- */
+
+struct gwait {
+	SemaphoreHandle_t sem;
+	volatile int pin;               /* the first which fired, -1 before */
+	struct gwpin {
+		struct gwait *w;
+		int pin;
+	} p[UX_WAIT_PINS];
+};
+
+static void IRAM_ATTR wait_isr(void *arg)
+{
+	struct gwpin *p = arg;
+	BaseType_t woken = pdFALSE;
+
+	if (p->w->pin < 0)
+		p->w->pin = p->pin;
+	xSemaphoreGiveFromISR(p->w->sem, &woken);
+	if (woken)
+		portYIELD_FROM_ISR();
+}
+
+ux_err_t ux_pin_wait(const int *pins, int n, enum ux_wait cond, long ms, int *pin,
+                     ux_break_fn brk, void *arg)
+{
+	static const gpio_int_type_t types[] = {
+		GPIO_INTR_POSEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_ANYEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_POSEDGE
+	};
+	struct gwait w = { .pin = -1 };
+	unsigned long start;
+	ux_err_t r = UX_ETIMEOUT;
+	int k;
+
+	if (n < 1 || n > UX_WAIT_PINS || cond < UX_W_RISE || cond > UX_W_HIGH)
+		return UX_EINVAL;
+	for (k = 0; k < n; k++) {
+		if (!ux_pin_ok(pins[k]))
+			return UX_EINVAL;
+		w.p[k].w = &w;
+		w.p[k].pin = pins[k];
+	}
+	/* a level already there */
+	for (k = 0; cond >= UX_W_LOW && k < n; k++) {
+		if (gpio_get_level(pins[k]) == (cond == UX_W_HIGH)) {
+			*pin = pins[k];
+			return UX_OK;
+		}
+	}
+	w.sem = xSemaphoreCreateBinary();
+	if (!w.sem)
+		return UX_ENOMEM;
+	take();
+	if (isr_service() < 0)
+		k = 0, r = UX_EBUSY;
+	else
+		for (k = 0; k < n; k++) {
+			if (gpio_set_intr_type(pins[k], types[cond]) != ESP_OK ||
+			    gpio_isr_handler_add(pins[k], wait_isr, &w.p[k]) != ESP_OK) {
+				r = UX_EBUSY;
+				break;
+			}
+#if !CONFIG_IDF_TARGET_ESP8266
+			gpio_intr_enable(pins[k]);
+#endif
+		}
+	give(UX_OK);
+	if (k == n) {
+		start = now_ms();
+		for (;;) {
+			if (xSemaphoreTake(w.sem, pdMS_TO_TICKS(50)) == pdTRUE) {
+				r = UX_OK;
+				*pin = w.pin;
+				break;
+			}
+			if (brk && brk(arg)) {
+				r = UX_EINTR;
+				break;
+			}
+			if (ms >= 0 && now_ms() - start >= (unsigned long)ms)
+				break;
+		}
+	}
+	/* k pins have a handler */
+	take();
+	while (k-- > 0) {
+		gpio_isr_handler_remove(pins[k]);
+		gpio_set_intr_type(pins[k], GPIO_INTR_DISABLE);
+	}
+	give(UX_OK);
+	vSemaphoreDelete(w.sem);
+	return r;
 }
 
 /* ---- DHT11 / DHT22 (AM2302) ---- */
