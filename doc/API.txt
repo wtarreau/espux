@@ -42,6 +42,13 @@ interrupts, PWM their TC/TCC timers (pins sharing a timer share the
 frequency) and I2C the core's two buses only: 46, 45 (Wire) and 78, 77
 (Wire1), 255 bytes per transfer at most.
 
+On the RP2040 (platform/rp2040/hw_rp2040.cpp) the pins are the GPIO
+numbers 0 to 29, the ADC is on 26 to 29 (0 to 3300 mV), PWM uses the
+slices (GPIO n and n ^ 1 share a frequency, n and n + 16 the same
+output: UX_EBUSY), and I2C any pair of one controller, SDA then SCL
+on the next pin: SDA on 0, 4, 8... for I2C0 (Wire), on 2, 6, 10... for
+I2C1 (Wire1), 255 bytes per transfer at most. No deep sleep.
+
 Setup, at startup:
 
     void ux_hw_init(void)
@@ -181,8 +188,9 @@ Wi-Fi: keep them to a few dozen bytes):
 System: espux_sys.h, espux_rtos.h
 ---------------------------------
 
-ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c) and the Wio Terminal
-(platform/wio/sys_wio.cpp).
+ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c), the Wio Terminal
+(platform/wio/sys_wio.cpp) and the RP2040 (platform/rp2040/
+sys_rp2040.cpp).
 
     unsigned long ux_ms(void)          monotonic milliseconds
     void ux_sleep_ms(unsigned long ms) at least one tick, other tasks run
@@ -193,7 +201,8 @@ ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c) and the Wio Terminal
         tell. ESP32: "internal", and "psram" when there is some;
         ESP8266: "ram"; Wio: "heap" (the C library's, with what it can
         still take below the stack) and, with UX_WIO_RTOS, "rtos"
-        (FreeRTOS's 48 kB, where the tasks' stacks are).
+        (FreeRTOS's 48 kB, where the tasks' stacks are); RP2040:
+        "heap" (the C library's, the tasks' stacks among them).
     uint32_t ux_random(void)           the hardware's generator
     const char *ux_reset_reason(void)
         "poweron", "reset", "software", "panic", "watchdog", "brownout",
@@ -201,16 +210,17 @@ ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c) and the Wio Terminal
     ux_err_t ux_deep_sleep(long secs, int pin, int level)
         Returns only on errors: UX_EINVAL (nothing to wake up, a pin
         which cannot), UX_ENOTSUP (ESP8266: the timer only, GPIO16 wired
-        to RST; the Wio has none).
+        to RST; the Wio and the RP2040 have none).
     int ux_mem_ok(unsigned long addr, int len, int width, int write)
         1 if the bytes may be accessed with that width without crashing:
         RAM, mapped flash (read only), registers with 32-bit accesses.
     ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size)
     ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
         Strings kept across restarts: NVS on ESP (after ux_nvs_init()),
-        the hidden file /.espux_kv of the flash on the Wio (after
-        ux_flash_mount()), on Unix the file $ESPUX_KV or .espux_kv in
-        the current directory (these four only, from espux_sys.h).
+        the hidden file /.espux_kv of the flash on the Wio and the
+        RP2040 (after ux_flash_mount()), on Unix the file $ESPUX_KV or
+        .espux_kv in the current directory (these four only, from
+        espux_sys.h).
         UX_ENOENT, UX_E2BIG, UX_EIO.
     ux_err_t ux_kv_del(const char *ns, const char *key)
         The key removed, or all of ns if key is NULL. UX_ENOENT if there
@@ -235,8 +245,10 @@ ux_readdir() (the next name, NULL at the end) and ux_closedir(), with
 POSIX's arguments and results (-1 and errno). On ESP and Unix they are
 inline calls of the C library, through the VFS; on the Wio they go to
 FatFs, below the paths given to ux_flash_mount() and ux_sd_init(), with
-8 files open at once. An application written with them has the same
-file code on every platform.
+8 files open at once; on the RP2040 to the core's LittleFS, below the
+path given to ux_flash_mount() (no SD card), 8 files too. An
+application written with them has the same file code on every
+platform.
 
 
 Sockets: espux_sock.h

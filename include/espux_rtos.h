@@ -16,7 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/queue.h"
 #include "freertos/timers.h"
-#elif defined(UX_WIO)
+#elif defined(UX_WIO) || defined(UX_RP2040)
 #include <FreeRTOS.h>
 #include <task.h>
 #include <semphr.h>

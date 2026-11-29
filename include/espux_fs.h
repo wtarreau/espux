@@ -10,6 +10,9 @@
  *     given to ux_flash_mount() (the 4 MB QSPI flash) and ux_sd_init()
  *     (the microSD card, mounted on first use and again after an error)
  *     lead to their drives. A few descriptors at once (UX_FS_FILES).
+ *   - on the RP2040, they go to the core's LittleFS, on the flash
+ *     space set aside by the board's settings, under the path given to
+ *     ux_flash_mount(); no SD card.
  *
  * The calls follow POSIX: -1 (and errno set on the C library) on errors;
  * ux_stat() fills st_mode (S_IFDIR or S_IFREG) and st_size at least.
@@ -22,7 +25,7 @@
 #include <sys/stat.h>
 #include "espux.h"
 
-#ifdef UX_WIO
+#if UX_WIO || UX_RP2040
 
 #include <stdio.h>              /* SEEK_SET... */
 

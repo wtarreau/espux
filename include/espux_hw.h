@@ -54,6 +54,16 @@
 #define UX_HAVE_I2C 1
 #endif
 
+/* the RP2040 (platform/rp2040/hw_rp2040.cpp): GPIO numbers 0-29, PWM on
+ * its slices (one frequency for both pins of a slice: n and n ^ 1, and
+ * n + 16), I2C on any pins of one controller (SDA 0, 4, 8... on I2C0, 2,
+ * 6, 10... on I2C1, SCL the next pin)
+ */
+#if UX_RP2040
+#define UX_HAVE_PWM 1
+#define UX_HAVE_I2C 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

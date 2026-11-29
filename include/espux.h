@@ -5,9 +5,10 @@
  * The headers do not depend on a build system: on ESP-IDF and
  * ESP8266_RTOS_SDK, ESP_PLATFORM is defined and sdkconfig.h tells the
  * chip; on the Wio Terminal (Seeed's Arduino core, SEEED_WIO_TERMINAL)
- * the network is its RTL8720DN's (platform/wio/); elsewhere (a Unix
- * build of the application), the parts which make sense there are plain
- * C.
+ * the network is its RTL8720DN's (platform/wio/); on an RP2040 with
+ * Earle Philhower's Arduino core (ARDUINO_ARCH_RP2040, platform/rp2040/),
+ * there is no network; elsewhere (a Unix build of the application), the
+ * parts which make sense there are plain C. UX_BOARD tells any board.
  */
 #ifndef ESPUX_H
 #define ESPUX_H
@@ -21,6 +22,12 @@
 #endif
 #elif defined(SEEED_WIO_TERMINAL)
 #define UX_WIO 1            /* Wio Terminal: SAMD51 + RTL8720DN (rpcWiFi) */
+#elif defined(ARDUINO_ARCH_RP2040)
+#define UX_RP2040 1         /* RP2040 (arduino-pico, FreeRTOS), no network */
+#endif
+
+#if defined(ESP_PLATFORM) || defined(UX_WIO) || defined(UX_RP2040)
+#define UX_BOARD 1          /* not a Unix build */
 #endif
 
 /* the result of the calls which may fail: 0 or a negative code */

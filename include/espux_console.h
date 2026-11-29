@@ -10,7 +10,7 @@
 
 #include "espux.h"
 
-#if defined(ESP_PLATFORM) || defined(UX_WIO)
+#if UX_BOARD
 #ifdef __cplusplus
 extern "C" {
 #endif

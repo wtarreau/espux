@@ -34,9 +34,9 @@ Principles
 
   - Two layers: lib/ is the portable code, which needs no hardware nor
     system (character set and fonts, URL and JSON encoding, PNG
-    writing); platform/esp/, platform/wio/ and platform/unix/ are the
-    drivers of each platform, which may rely on lib/ (the Unix display
-    is a framebuffer saved as PNG).
+    writing); platform/esp/, platform/wio/, platform/rp2040/ and
+    platform/unix/ are the drivers of each platform, which may rely on
+    lib/ (the Unix display is a framebuffer saved as PNG).
 
   - Network socket APIs for lwIP in net/lwip/ that depends on the
     platform's network layer (optional).
@@ -151,6 +151,15 @@ The headers, in include/:
     espux_sys.h      the same as on ESP (strings in a file) sys_wio.cpp
   With UX_WIO_RTOS (an application on FreeRTOS, which rpcWiFi brings),
   the Wio's drivers lock their calls for several tasks.
+  RP2040 platform (platform/rp2040/, Earle Philhower's arduino-pico
+  core with FreeRTOS), no network, the drivers locking their calls:
+    espux_hw.h       GPIO 0-29: waits, pulses, counts, DHT, hw_rp2040.cpp
+                     ADC (26-29), PWM (slices), I2C (Wire)
+    espux_console.h  USB serial, or the first UART          console_
+                                                            rp2040.cpp
+    espux_storage.h  the flash space left by the board's    fs_rp2040.cpp
+    espux_fs.h       settings: LittleFS, files by path
+    espux_sys.h      the same as on ESP (strings in a file) sys_rp2040.cpp
 
     idf/espux/       the ESP-IDF / ESP8266_RTOS_SDK component and its
                      Kconfig (the "espux board" menu)
@@ -161,8 +170,8 @@ The headers, in include/:
 
 Users: ebasic and e32shell, in their "espux" branches for now. Both
 have no drivers left: their ESP and Wio ports are their user interface
-over espux (commands, statements, messages). e32shell's Wio port
-compiles its ESP firmware's sources unchanged.
+over espux (commands, statements, messages). e32shell's Wio and
+RP2040 ports compile its ESP firmware's sources unchanged.
 
 
 

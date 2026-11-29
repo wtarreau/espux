@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include "espux.h"
 
-#if defined(ESP_PLATFORM) || defined(UX_WIO)
+#if UX_BOARD
 
 #ifdef __cplusplus
 extern "C" {
@@ -67,7 +67,7 @@ int ux_mem_ok(unsigned long addr, int len, int width, int write);
 }
 #endif
 
-#endif /* ESP_PLATFORM || UX_WIO */
+#endif /* UX_BOARD */
 
 /* also on Unix (platform/unix/kv_unix.c) */
 #ifdef __cplusplus
