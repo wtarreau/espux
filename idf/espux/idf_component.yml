@@ -1,0 +1,4 @@
+# the file system of the flash on ESP-IDF (not used by ESP8266_RTOS_SDK,
+# which has SPIFFS)
+dependencies:
+  joltwallet/littlefs: "^1.23.3"
