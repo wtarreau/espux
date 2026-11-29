@@ -185,6 +185,23 @@ void ux_ntp_stop(void)
 	*ntp_name = 0;
 }
 
+ux_err_t ux_ntp_sync(long ms, ux_break_fn brk, void *arg)
+{
+	unsigned long t0 = millis();
+
+	if (!*ntp_name || !ux_net_ip(1))
+		return UX_EBUSY;
+	/* each exchange waits NTP_WAIT_MS for its answer */
+	while (ntp_ask() != UX_OK) {
+		if (brk && brk(arg))
+			return UX_EINTR;
+		if (ms >= 0 && (long)(millis() - t0) >= ms)
+			return UX_ETIMEOUT;
+		delay(200);
+	}
+	return UX_OK;
+}
+
 const char *ux_ntp_server(void)
 {
 	return *ntp_name ? ntp_name : NULL;

@@ -114,6 +114,13 @@ int ux_wifi_scan(struct ux_wifi_ap *ap, int max);
 ux_err_t ux_ntp_start(const char *server);
 void ux_ntp_stop(void);
 
+/* asks the time server again now, rather than at its next period, and
+ * waits up to ms (< 0: forever) for its answer to set the clock (brk,
+ * when not NULL, polled meanwhile): UX_EBUSY (SNTP off, no address),
+ * UX_ETIMEOUT, UX_EINTR
+ */
+ux_err_t ux_ntp_sync(long ms, ux_break_fn brk, void *arg);
+
 /* the server, NULL when off */
 const char *ux_ntp_server(void);
 

@@ -446,6 +446,25 @@ void ux_ntp_stop(void)
 #endif
 }
 
+ux_err_t ux_ntp_sync(long ms, ux_break_fn brk, void *arg)
+{
+	TickType_t t0 = xTaskGetTickCount();
+
+	if (!ux_ntp_server() || !ux_net_ip(1))
+		return UX_EBUSY;
+	/* set again to COMPLETED by lwIP's SNTP when an answer comes */
+	sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
+	ntp_restart();
+	while (sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED) {
+		if (brk && brk(arg))
+			return UX_EINTR;
+		if (ms >= 0 && (long)((xTaskGetTickCount() - t0) * portTICK_PERIOD_MS) >= ms)
+			return UX_ETIMEOUT;
+		vTaskDelay(pdMS_TO_TICKS(100) ? pdMS_TO_TICKS(100) : 1);
+	}
+	return UX_OK;
+}
+
 const char *ux_ntp_server(void)
 {
 #if UX_ESP_IDF
