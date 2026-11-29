@@ -776,6 +776,17 @@ HTTP server: espux_http.h
         len bytes, kept by the application until ux_httpd_serve()
         returns, with status (200 when called, any 1xx-5xx) and type
         (text/plain, up to 60 characters); NULL serves the files.
+    int ux_httpd_request(const struct ux_httpd *h, int s, char *path,
+                         int psize, char *query, int qsize, int *is_head)
+    int ux_httpd_head(const struct ux_httpd *h, int s, int status,
+                      const char *type, long len)
+        The two halves of ux_httpd_serve(), for an application writing
+        its answer itself (ebasic's ON HTTPD): the request read, 0 with
+        the decoded path, the query as sent and *is_head (HEAD: no body),
+        else the error already answered (400, 404, 405, 414) or < 0;
+        then the status line and headers, without Content-Length when
+        len < 0 (the body then ends with the connection). Only h's recv
+        and send are used.
 
 
 MQTT client: espux_mqtt.h

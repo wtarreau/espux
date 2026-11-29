@@ -48,6 +48,21 @@ struct ux_httpd {
  */
 int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size);
 
+/* its two halves, for an application which writes the answer itself:
+ * the request read (only h's recv and send are used), 0 with the path
+ * (URL-decoded, ".." refused) in path, the query as sent in query, and
+ * *is_head 1 for HEAD (no body to send); otherwise the error already
+ * answered (400, 404, 405, 414), or < 0 if the connection failed.
+ */
+int ux_httpd_request(const struct ux_httpd *h, int s, char *path, int psize, char *query,
+                     int qsize, int *is_head);
+
+/* the status line and the headers (Server, Connection: close, no
+ * caching, type, Content-Length if len >= 0, else none: the body then
+ * ends with the connection): 0, < 0 if the connection failed
+ */
+int ux_httpd_head(const struct ux_httpd *h, int s, int status, const char *type, long len);
+
 /* ---- client ---- */
 
 struct ux_http {

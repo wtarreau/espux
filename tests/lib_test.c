@@ -962,6 +962,37 @@ int main(int argc, char **argv)
 	hroot = "";
 	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
 	httpd_check("GET / HTTP/1.0\r\n\r\n", 200, "text/html");
+	{
+		struct ux_httpd h = { h_recv, h_send, NULL, NULL, NULL, NULL, "", NULL };
+		char path[16], query[16];
+		int hd, r;
+
+		hreq = "GET /a%20b?x=1&y HTTP/1.1\r\nHost: z\r\n\r\n", hpos = 0, hlen = 0, hout[0] = 0;
+		r = ux_httpd_request(&h, 0, path, sizeof(path), query, sizeof(query), &hd);
+		if (r || strcmp(path, "/a b") || strcmp(query, "x=1&y") || hd || hlen) {
+			printf("FAIL httpd request: %d '%s' '%s' %d '%s'\n", r, path, query, hd, hout);
+			fails++;
+		}
+		hreq = "HEAD /x HTTP/1.0\r\n\r\n", hpos = 0;
+		r = ux_httpd_request(&h, 0, path, sizeof(path), query, sizeof(query), &hd);
+		if (r || strcmp(path, "/x") || *query || !hd) {
+			printf("FAIL httpd request HEAD: %d '%s' '%s' %d\n", r, path, query, hd);
+			fails++;
+		}
+		hreq = "GET /0123456789abcdef HTTP/1.0\r\n\r\n", hpos = 0;
+		r = ux_httpd_request(&h, 0, path, sizeof(path), query, sizeof(query), &hd);
+		if (r != 414 || !strstr(hout, "414")) {
+			printf("FAIL httpd request long: %d '%s'\n", r, hout);
+			fails++;
+		}
+		hlen = 0, hout[0] = 0;
+		r = ux_httpd_head(&h, 0, 404, "text/html", -1);
+		if (r || strncmp(hout, "HTTP/1.0 404 Not Found\r\n", 24) || strstr(hout, "Length") ||
+		    !strstr(hout, "Content-Type: text/html\r\n\r\n")) {
+			printf("FAIL httpd head: %d '%s'\n", r, hout);
+			fails++;
+		}
+	}
 	hpage = 1;
 	httpd_check("GET /t?a=1&b=%20 HTTP/1.0\r\n\r\n", 200,
 	            "Content-Type: application/json\r\nContent-Length: 26\r\n\r\n{\"p\":\"/t\",\"q\":\"a=1&b=%20\"}");

@@ -88,7 +88,7 @@ static char *put_dec(char *o, unsigned long v)
 	return o;
 }
 
-static int head(const struct ux_httpd *h, int s, int status, const char *type, long len)
+int ux_httpd_head(const struct ux_httpd *h, int s, int status, const char *type, long len)
 {
 	static const struct { int st; const char *msg; } msgs[] = {
 		{ 200, "OK" }, { 201, "Created" }, { 204, "No Content" },
@@ -116,8 +116,10 @@ static int head(const struct ux_httpd *h, int s, int status, const char *type, l
 	strncpy(o, type, 60);
 	o[60] = 0;
 	o += strlen(o);
-	strcpy(o, "\r\nContent-Length: ");
-	o = put_dec(o + strlen(o), len);
+	if (len >= 0) {
+		strcpy(o, "\r\nContent-Length: ");
+		o = put_dec(o + strlen(o), len);
+	}
 	strcpy(o, "\r\n\r\n");
 	return send_str(h, s, b);
 }
@@ -129,21 +131,20 @@ static int fail(const struct ux_httpd *h, int s, int status, int body)
 	                                   "URI too long\n" };
 	const char *t = txt[status == 404 ? 1 : status == 405 ? 2 : status == 414 ? 3 : 0];
 
-	if (head(h, s, status, "text/plain; charset=utf-8", strlen(t)) < 0 || (body && send_str(h, s, t) < 0))
+	if (ux_httpd_head(h, s, status, "text/plain; charset=utf-8", strlen(t)) < 0 || (body && send_str(h, s, t) < 0))
 		return -1;
 	return status;
 }
 
-int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
+int ux_httpd_request(const struct ux_httpd *h, int s, char *path, int psize, char *query,
+                     int qsize, int *is_head)
 {
-	char line[LINE_MAX], path[PATH_MAX_], buf[512];
+	char line[LINE_MAX], buf[LINE_MAX];
 	char *p, *q, *e;
-	int n, cut, get, rl, plen;
-	long len;
-	void *f;
+	int n, cut, get, rl;
 
-	if (req && size)
-		*req = 0;
+	*path = *query = 0;
+	*is_head = 0;
 	if (get_line(h, s, line, sizeof(line), &cut) < 0)
 		return -1;
 	/* METHOD SP target [SP version] */
@@ -154,10 +155,6 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 	q = strchr(p, ' ');
 	if (q)
 		*q = 0;
-	if (req && size) {
-		strncpy(req, p, size - 1);
-		req[size - 1] = 0;
-	}
 	get = !strcmp(line, "GET");
 	/* the headers, unused, up to the empty line */
 	if (q) {
@@ -174,8 +171,12 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 	if (*p != '/')
 		return fail(h, s, 400, get);
 	e = strchr(p, '?');
-	if (e)
+	if (e) {
 		*e++ = 0;
+		if ((int)strlen(e) >= qsize)
+			return fail(h, s, 414, get);
+		strcpy(query, e);
+	}
 	n = ux_url_dec(p, p, strlen(p));
 	p[n] = 0;
 	/* no way out of root: ".." refused as a component, NULs too */
@@ -184,18 +185,50 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 	for (q = p; (q = strstr(q, "..")); q += 2)
 		if (q[-1] == '/' && (!q[2] || q[2] == '/'))
 			return fail(h, s, 404, get);
+	if (n >= psize)
+		return fail(h, s, 414, get);
+	strcpy(path, p);
+	*is_head = !get;
+	return 0;
+}
+
+int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
+{
+	char p[PATH_MAX_], query[LINE_MAX], path[PATH_MAX_], buf[512];
+	int n, get, r, plen;
+	long len;
+	void *f;
+
+	if (req && size)
+		*req = 0;
+	r = ux_httpd_request(h, s, p, sizeof(p), query, sizeof(query), &get);
+	get = !get;
+	if (r)
+		return r;
+	if (req && size) {
+		/* for the logs: the path, decoded, and the query */
+		strncpy(req, p, size - 1);
+		req[size - 1] = 0;
+		n = strlen(req);
+		if (*query && n < size - 2) {
+			req[n] = '?';
+			strncpy(req + n + 1, query, size - n - 2);
+			req[size - 1] = 0;
+		}
+	}
 	if (h->page) {
 		const char *body, *type = "text/plain; charset=utf-8";
 		int st = 200, blen = 0;
 
-		body = h->page(h->arg, p, e ? e : "", &st, &type, &blen);
+		body = h->page(h->arg, p, query, &st, &type, &blen);
 		if (body) {
-			if (head(h, s, st, type, blen) < 0 ||
+			if (ux_httpd_head(h, s, st, type, blen) < 0 ||
 			    (get && blen && h->send(h->arg, s, body, blen) != blen))
 				return -1;
 			return st;
 		}
 	}
+	n = strlen(p);
 	plen = strlen(h->root);
 	if (plen + n + 11 >= (int)sizeof(path))
 		return fail(h, s, 414, get);
@@ -213,7 +246,7 @@ int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size)
 		if (!f)
 			return fail(h, s, 404, get);
 	}
-	if (head(h, s, 200, ctype(path), len) < 0) {
+	if (ux_httpd_head(h, s, 200, ctype(path), len) < 0) {
 		h->close(h->arg, f);
 		return -1;
 	}
