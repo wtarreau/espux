@@ -13,6 +13,7 @@
 #include "espux_vt.h"
 #include "espux_font.h"
 #include "espux_seg7.h"
+#include "espux_oled.h"
 
 static int fails;
 
@@ -443,6 +444,142 @@ static void seg7_checks(void)
 		fails++, printf("FAIL seg7 '.'\n");
 }
 
+/* an SSD1306 on a mock I2C bus: its RAM, its addressing window */
+static uint8_t oram[8][128], ocmd[64];
+static int oaddr, onc, omax, ox0, ox1, op0, op1, ox, op, onxfer, odata;
+
+static ux_err_t mock_xfer(int addr, const void *w, int wn, void *r, int rn)
+{
+	const uint8_t *b = w;
+	int i, n;
+
+	(void)r;
+	oaddr = addr;
+	onxfer++;
+	if (wn > omax)
+		omax = wn;
+	if (rn || wn < 2)
+		return UX_EINVAL;
+	if (b[0] == 0x40) {
+		/* horizontal addressing: across the window, then down */
+		for (i = 1; i < wn; i++, odata++) {
+			oram[op][ox] = b[i];
+			if (++ox > ox1) {
+				ox = ox0;
+				if (++op > op1)
+					op = op0;
+			}
+		}
+		return UX_OK;
+	}
+	if (b[0] != 0x00)
+		return UX_EIO;
+	for (i = 1; i < wn; i += n) {
+		n = 1;
+		if (onc < (int)sizeof(ocmd))
+			ocmd[onc++] = b[i];
+		if (b[i] == 0x21 || b[i] == 0x22) {
+			if (i + 2 >= wn)
+				return UX_EIO;
+			if (b[i] == 0x21)
+				ox = ox0 = b[i + 1], ox1 = b[i + 2];
+			else
+				op = op0 = b[i + 1], op1 = b[i + 2];
+			n = 3;
+		} else if (b[i] == 0x20 || b[i] == 0x81 || b[i] == 0x8d || b[i] == 0xa8 ||
+		           (b[i] >= 0xd3 && b[i] <= 0xdb)) {
+			if (onc < (int)sizeof(ocmd) && i + 1 < wn)
+				ocmd[onc++] = b[i + 1];
+			n = 2;
+		}
+	}
+	return UX_OK;
+}
+
+/* cmd followed by arg in the commands received (arg < 0: alone) */
+static int got_cmd(int cmd, int arg)
+{
+	int i;
+
+	for (i = 0; i < onc; i++)
+		if (ocmd[i] == cmd && (arg < 0 || (i + 1 < onc && ocmd[i + 1] == arg)))
+			return 1;
+	return 0;
+}
+
+static void oled_checks(void)
+{
+	static uint8_t px[128 * 32 / 8];
+	uint32_t pal[2];
+	struct ux_oled_cfg cfg = { .w = 128, .h = 32, .xfer = mock_xfer };
+	struct ux_oled o;
+	struct ux_fb f;
+	int x, p, k, ok;
+
+	memset(oram, 0xa5, sizeof(oram));
+	if (ux_oled_open(&o, &cfg) != UX_OK || oaddr != 0x3c || omax > 33 ||
+	    !got_cmd(0xa8, 31) || !got_cmd(0xda, 0x02) || !got_cmd(0x8d, 0x14) || !got_cmd(0x20, 0x00) ||
+	    !got_cmd(0xa1, -1) || !got_cmd(0xc8, -1) || ocmd[0] != 0xae || ocmd[onc - 1] != 0xaf)
+		fails++, printf("FAIL oled open\n");
+	for (ok = 1, p = 0; p < 8; p++)
+		for (x = 0; x < 128; x++)
+			ok &= !oram[p][x];
+	if (!ok)
+		fails++, printf("FAIL oled RAM not cleared\n");
+	if (ux_oled_fb_init(&o, &f, px, pal) != UX_OK || f.bpp != 1 || f.w != 128 || f.h != 32)
+		fails++, printf("FAIL oled fb_init\n");
+	ux_fb_flush(&f);        /* nothing changed: nothing sent */
+	onxfer = odata = 0;
+	ux_fb_flush(&f);
+	if (onxfer)
+		fails++, printf("FAIL oled empty flush\n");
+
+	/* "12:34" from x 30: the RAM must hold the framebuffer's columns */
+	ux_seg7_str(&f, 30, 2, "12:34", 0, 1, -1, 2);
+	ux_fb_flush(&f);
+	for (ok = 1, p = 0; p < 4; p++)
+		for (x = 0; x < 128; x++) {
+			int v = 0;
+
+			for (k = 0; k < 8; k++)
+				v |= ux_gfx_get(&f, x, p * 8 + k) << k;
+			ok &= oram[p][x] == v;
+		}
+	/* within the 5 characters (64 columns) on 4 pages */
+	if (!ok || !odata || odata > 64 * 4 || o.err != UX_OK || omax > 33 || oram[4][0] != 0)
+		fails++, printf("FAIL oled flush (%d bytes)\n", odata);
+	/* a pixel at the bottom: one page, one column */
+	odata = 0;
+	ux_gfx_pset(&f, 127, 31, 1);
+	ux_fb_flush(&f);
+	if (odata != 1 || oram[3][127] != 0x80 || ox0 != 127 || op0 != 3)
+		fails++, printf("FAIL oled pixel %d %02x\n", odata, oram[3][127]);
+
+	/* 64x32 at column 32, rotated: the window moves */
+	cfg.w = 64;
+	cfg.col_ofs = 32;
+	cfg.flip = 1;
+	onc = 0;
+	if (ux_oled_open(&o, &cfg) != UX_OK || !got_cmd(0xda, 0x12) || !got_cmd(0xa0, -1) || !got_cmd(0xc0, -1))
+		fails++, printf("FAIL oled 64x32 open\n");
+	ux_oled_fb_init(&o, &f, px, pal);
+	ux_gfx_pset(&f, 0, 0, 1);
+	ux_fb_flush(&f);
+	if (oram[0][32] != 1 || ox0 != 32)
+		fails++, printf("FAIL oled 64x32 column offset\n");
+	onc = 0;
+	if (ux_oled_contrast(&o, 100) != UX_OK || !got_cmd(0x81, 255) || ux_oled_power(&o, 0) != UX_OK ||
+	    !got_cmd(0xae, -1) || ux_oled_contrast(&o, 101) != UX_EINVAL)
+		fails++, printf("FAIL oled contrast/power\n");
+	cfg.w = 96;
+	if (ux_oled_open(&o, &cfg) != UX_EINVAL)
+		fails++, printf("FAIL oled bad size\n");
+	/* no bus on Unix */
+	cfg.w = 128, cfg.col_ofs = 0, cfg.xfer = NULL;
+	if (ux_oled_open(&o, &cfg) != UX_ENOTSUP)
+		fails++, printf("FAIL oled no bus\n");
+}
+
 int main(int argc, char **argv)
 {
 	static const char *d = "{ \"a\": {\"b\": [1, \"x\\\"y\", {\"c\": true}]}, \"s\": \"\\u00e9t\\u00e9 \\ud83d\\ude00\","
@@ -538,6 +675,7 @@ int main(int argc, char **argv)
 	}
 	gfx1_checks();
 	seg7_checks();
+	oled_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");
 	httpd_check("HEAD /pic.png HTTP/1.0\r\n\r\n", 200, "Content-Length: 5\r\n\r\n");

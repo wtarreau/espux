@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 # espux for Unix: libespux.a of the portable code (lib/) and of the Unix
-# platform (platform/unix/). The ESP builds use idf/espux instead.
+# platform (platform/unix/), with the chip drivers (drivers/), which
+# reach their chips through a bus call (a mock one in the tests). The
+# ESP builds use idf/espux instead.
 # Applications built with nolibc compile these sources themselves.
 CC      ?= cc
 AR      ?= ar
 CFLAGS  ?= -O2 -Wall -Wextra -Wno-sign-compare
 CPPFLAGS += -Iinclude
 
-SRC = $(wildcard lib/*.c platform/unix/*.c)
+SRC = $(wildcard lib/*.c drivers/*.c platform/unix/*.c)
 OBJ = $(SRC:.c=.o)
 
 libespux.a: $(OBJ)

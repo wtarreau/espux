@@ -1,4 +1,5 @@
 lib/*.o
+drivers/*.o
 platform/unix/*.o
 libespux.a
 tests/run

@@ -321,8 +321,8 @@ from ebasic's graphics. The rows follow each other without padding.
 Colors are masked to the depth (c & 1 at 1 bpp, c & 15 at 4). The area
 changed since the last flush is kept per band of rows and given to the
 application's function as a few rectangles (a display:
-ux_lcd_draw_indexed() at 4 and 8 bpp); or the framebuffer is saved as
-PNG.
+ux_lcd_draw_indexed() at 4 and 8 bpp, ux_oled_flush() at 1); or the
+framebuffer is saved as PNG.
 
     ux_err_t ux_fb_init(struct ux_fb *f, void *px, int w, int h,
                         int bpp, uint32_t *pal,
@@ -416,6 +416,65 @@ the underline is (thick + 2) / 3.
         The characters of s (UTF-8, or else Latin-1 bytes: "12:34",
         "21.5\xc2\xb0"), character uidx (from 0, < 0: none)
         underlined. Returns the x after the text.
+
+
+SSD1306 OLED: espux_oled.h (drivers/)
+-------------------------------------
+
+A monochrome OLED on I2C (128x32, 128x64 or 64x32, e.g. iot-alarm's
+128x32 at 0x3c on an ESP8285) showing a framebuffer of espux_gfx.h at 1
+bpp: 512 bytes for 128x32, the struct ux_oled (about 40 bytes) and 33
+bytes of stack, no task, no allocation. The changed area goes in I2C
+writes of up to 32 data bytes, short enough for the ESP8266's software
+I2C which masks the interrupts during each. The bus is ux_i2c_xfer()
+after ux_i2c_open() (e.g. ux_i2c_open(4, 5, 400000)), or the
+application's function of the same form in cfg.xfer (another bus, a
+test's mock).
+
+    ux_err_t ux_oled_open(struct ux_oled *o,
+                          const struct ux_oled_cfg *cfg)
+        Sets the panel up in o: cfg.addr (0 for 0x3c), cfg.w (128 or
+        64), cfg.h (32 or 64), cfg.col_ofs (the controller's column of
+        x = 0: 32 for 64-wide panels; with flip, a panel not centred on
+        the 128 columns has 128 - w - its offset), cfg.flip (rotated by
+        180), cfg.compins (0: 0x02 for 128x32, else 0x12), cfg.xfer.
+        Internal charge pump, horizontal addressing, the RAM cleared,
+        then the display on. UX_EINVAL for a bad setting, else the
+        bus': UX_EIO (nothing at addr), UX_EBUSY (bus not opened),
+        UX_ENOTSUP (no I2C on this platform and no cfg.xfer).
+
+    ux_err_t ux_oled_fb_init(struct ux_oled *o, struct ux_fb *f,
+                             void *px, uint32_t *pal)
+        f set up at 1 bpp over px (ux_fb_size(w, h, 1) bytes, cleared)
+        and pal (2 entries, black and white), flushed to the panel by
+        ux_fb_flush(f).
+
+    void ux_oled_flush(void *arg, int x, int y, int w, int h)
+        The flush function of a framebuffer, arg the struct ux_oled:
+        the rectangle of o->fb sent in whole pages of 8 rows, any
+        color but 0 lit (a framebuffer of another depth works too).
+        The first error stays in o->err.
+
+    ux_err_t ux_oled_contrast(struct ux_oled *o, int pct)
+    ux_err_t ux_oled_power(struct ux_oled *o, int on)
+    ux_err_t ux_oled_invert(struct ux_oled *o, int on)
+        The brightness 0 to 100 % / on or asleep, the pixels kept /
+        shown inverted or not.
+
+A clock in big digits:
+
+        static uint8_t px[512];
+        static uint32_t pal[2];
+        struct ux_oled_cfg cfg = { .w = 128, .h = 32 };
+        struct ux_oled o;
+        struct ux_fb f;
+
+        ux_i2c_open(4, 5, 400000);
+        if (ux_oled_open(&o, &cfg) == UX_OK &&
+            ux_oled_fb_init(&o, &f, px, pal) == UX_OK) {
+                ux_seg7_str(&f, 0, 4, "12:34", 0, 1, 0, -1);
+                ux_fb_flush(&f);
+        }
 
 
 URL encoding: espux_url.h

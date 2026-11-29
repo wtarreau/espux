@@ -38,6 +38,14 @@ Principles
     drivers of each platform, which may rely on lib/ (the Unix display
     is a framebuffer saved as PNG).
 
+  - Chip drivers in drivers/: a device behind a bus (an I2C OLED) is
+    neither portable code without hardware (lib/) nor a platform's
+    driver, since it only needs espux's bus calls, which every platform
+    provides. Its file builds everywhere: on the ESP platforms it uses
+    ux_i2c_xfer() by default, and the application may give it another
+    transfer function, which is how tests/lib_test.c checks it on Unix
+    against a mock chip.
+
   - Safe by default: what the board uses (flash, PSRAM, display, SD
     card, console pins) is refused to the calls, so that a user typing
     on a shell or in BASIC cannot crash the board.
@@ -111,13 +119,17 @@ The headers, in include/:
     espux_console.h  the console on UART0 or USB            console_esp.c
     espux_net.h      NVS, the Wi-Fi station (or QEMU's      net_esp.c
                      Ethernet), its address, SNTP
+  chip drivers (drivers/, over espux's bus calls):
+    espux_oled.h     SSD1306 OLED on I2C (128x32, 128x64,   ssd1306.c
+                     64x32): a 1 bpp framebuffer flushed
   Wio Terminal platform (platform/wio/, Seeed's Arduino core):
     espux_net.h      the RTL8720DN's Wi-Fi station through  net_wio.cpp
                      Seeed's rpcWiFi, SNTP over its UDP
 
     idf/espux/       the ESP-IDF / ESP8266_RTOS_SDK component and its
                      Kconfig (the "espux board" menu)
-    Makefile         libespux.a for Unix; "make test" runs tests/
+    Makefile         libespux.a for Unix (lib/, drivers/,
+                     platform/unix/); "make test" runs tests/
     doc/API.txt      the calls, their errors, and how an application
                      uses them
 
