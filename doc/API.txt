@@ -778,6 +778,37 @@ HTTP server: espux_http.h
         (text/plain, up to 60 characters); NULL serves the files.
 
 
+MQTT client: espux_mqtt.h
+-------------------------
+
+MQTT 3.1.1, publishing only, QoS 0 or 1, over the application's
+sockets given in struct ux_mqtt like those of ux_http (connect, recv
+with UX_ETIMEOUT when nothing came and ms 0 polling, send, close, arg).
+One connection kept open between messages; nothing runs in the
+background.
+
+    void ux_mqtt_init(struct ux_mqtt *m)
+        Not connected; the application fills the callbacks after.
+    ux_err_t ux_mqtt_connect(struct ux_mqtt *m, const char *host,
+                             int port, const char *id, const char *user,
+                             const char *pass, int keepalive, int ms)
+        Clean session; id may be "", user and pass NULL, keepalive in
+        seconds (0: none). UX_ENOENT, UX_ETIMEOUT, UX_EIO (refused, the
+        code in m->rc, or not MQTT), UX_E2BIG.
+    int ux_mqtt_alive(struct ux_mqtt *m)
+        1 if connected, without waiting: a connection which the broker
+        closed is closed here too.
+    ux_err_t ux_mqtt_publish(struct ux_mqtt *m, const char *topic,
+                             const void *msg, long len, int qos,
+                             int retain, int ms)
+        QoS 1 waits ms for its PUBACK. UX_EBUSY (not connected), UX_EIO
+        or UX_ETIMEOUT (closed), UX_EINVAL.
+    ux_err_t ux_mqtt_ping(struct ux_mqtt *m, int ms)
+        PINGREQ and its PINGRESP: keeps a keepalive, checks the link.
+    void ux_mqtt_close(struct ux_mqtt *m)
+        DISCONNECT, closed.
+
+
 PNG: espux_png.h
 ----------------
 

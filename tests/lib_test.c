@@ -15,6 +15,7 @@
 #include "espux_seg7.h"
 #include "espux_debounce.h"
 #include "espux_icmp.h"
+#include "espux_mqtt.h"
 #include "espux_oled.h"
 #include "espux_sys.h"
 #include <stdlib.h>
@@ -231,6 +232,120 @@ static void http_client_checks(void)
 		printf("FAIL http errors\n");
 		fails++;
 	}
+}
+
+/* a broker: what it sends (mqin, then nothing, or closed if mqeof),
+ * what it got (mqout)
+ */
+static uint8_t mqin[64], mqout[256];
+static int mqinlen, mqinpos, mqoutlen, mqeof, mqcloses;
+
+static int mq_connect(void *a, const char *host, int port)
+{
+	(void)a;
+	return strcmp(host, "broker") || port != 1883 ? -1 : 3;
+}
+
+static int mq_recv(void *a, int s, void *buf, int len, int ms)
+{
+	(void)a, (void)s, (void)ms, (void)len;
+	if (mqinpos == mqinlen)
+		return mqeof ? 0 : UX_ETIMEOUT;
+	*(uint8_t *)buf = mqin[mqinpos++];
+	return 1;
+}
+
+static int mq_send(void *a, int s, const void *buf, int len)
+{
+	(void)a, (void)s;
+	memcpy(mqout + mqoutlen, buf, len);
+	mqoutlen += len;
+	return len;
+}
+
+static void mq_close(void *a, int s)
+{
+	(void)a, (void)s;
+	mqcloses++;
+}
+
+static void mq_script(const char *in, int n)
+{
+	memcpy(mqin, in, n);
+	mqinlen = n, mqinpos = 0, mqoutlen = 0, mqeof = 0;
+}
+
+static void mq_expect(const char *what, int got, int want, const char *out, int n)
+{
+	if (got != want || mqoutlen != n || memcmp(mqout, out, n)) {
+		int i;
+
+		printf("FAIL mqtt %s: %d (%d), sent", what, got, want);
+		for (i = 0; i < mqoutlen; i++)
+			printf(" %02x", mqout[i]);
+		printf("\n");
+		fails++;
+	}
+}
+
+static void mqtt_checks(void)
+{
+	struct ux_mqtt m;
+
+	ux_mqtt_init(&m);
+	m.connect = mq_connect, m.recv = mq_recv, m.send = mq_send, m.close = mq_close;
+	mq_script("", 0);
+	mq_expect("not connected", ux_mqtt_publish(&m, "t", "x", 1, 0, 0, 100), UX_EBUSY, "", 0);
+	mq_expect("no broker", ux_mqtt_connect(&m, "none", 1883, "id", NULL, NULL, 0, 100),
+	          UX_ENOENT, "", 0);
+	/* CONNECT with user and password, keepalive 60; CONNACK 0 */
+	mq_script("\x20\x02\x00\x00", 4);
+	mq_expect("connect", ux_mqtt_connect(&m, "broker", 1883, "id", "u", "pw", 60, 100), UX_OK,
+	          "\x10\x15\0\4MQTT\4\xc2\0\x3c\0\2id\0\1u\0\2pw", 23);
+	mq_script("", 0);
+	mq_expect("alive", ux_mqtt_alive(&m), 1, "", 0);
+	mq_expect("qos 0 retained", ux_mqtt_publish(&m, "a/b", "21.5", 4, 0, 1, 100), UX_OK,
+	          "\x31\x09\0\3a/b21.5", 11);
+	/* a late PINGRESP skipped, then the PUBACK of message 1 */
+	mq_script("\xd0\x00\x40\x02\x00\x01", 6);
+	mq_expect("qos 1", ux_mqtt_publish(&m, "t", "", 0, 1, 0, 100), UX_OK,
+	          "\x32\x05\0\1t\0\1", 7);
+	mq_script("\xd0\x00", 2);
+	mq_expect("ping", ux_mqtt_ping(&m, 100), UX_OK, "\xc0\x00", 2);
+	mq_script("", 0);
+	mq_expect("bad qos", ux_mqtt_publish(&m, "t", "", 0, 2, 0, 100), UX_EINVAL, "", 0);
+	/* no PUBACK: closed */
+	mqcloses = 0;
+	mq_expect("no puback", ux_mqtt_publish(&m, "t", "x", 1, 1, 0, 100), UX_ETIMEOUT,
+	          "\x32\x06\0\1t\0\2x", 8);
+	mq_expect("closed", mqcloses + ux_mqtt_alive(&m), 1, "\x32\x06\0\1t\0\2x", 8);
+	/* no user, an empty id, closed by the broker afterwards */
+	mq_script("\x20\x02\x00\x00", 4);
+	mq_expect("connect 2", ux_mqtt_connect(&m, "broker", 1883, "", NULL, NULL, 0, 100), UX_OK,
+	          "\x10\x0c\0\4MQTT\4\x02\0\0\0\0", 14);
+	mq_script("", 0);
+	mqeof = 1;
+	mq_expect("broker closed", ux_mqtt_alive(&m), 0, "", 0);
+	/* refused: bad user name or password */
+	mq_script("\x20\x02\x00\x04", 4);
+	mq_expect("refused", ux_mqtt_connect(&m, "broker", 1883, "id", NULL, NULL, 0, 100) * 10 +
+	          m.rc, UX_EIO * 10 + 4, "\x10\x0e\0\4MQTT\4\x02\0\0\0\2id", 16);
+	mq_script("", 0);
+	mq_expect("refused closed", ux_mqtt_alive(&m), 0, "", 0);
+	/* a long message: 2 bytes of remaining length */
+	mq_script("\x20\x02\x00\x00", 4);
+	ux_mqtt_connect(&m, "broker", 1883, "", NULL, NULL, 0, 100);
+	mq_script("", 0);
+	{
+		static const char big[200];
+
+		ux_mqtt_publish(&m, "t", big, sizeof(big), 0, 0, 100);
+	}
+	mq_expect("long", mqoutlen > 5 && mqout[1] == 0xcb && mqout[2] == 0x01, 1, (char *)mqout,
+	          mqoutlen);
+	mq_script("", 0);
+	ux_mqtt_close(&m);
+	mq_expect("disconnect", ux_mqtt_alive(&m), 0, "\xe0\x00", 2);
 }
 
 /* an application's page: "/t" gives the path and query, "/e" a 500, the
@@ -832,6 +947,7 @@ int main(int argc, char **argv)
 	deb_checks();
 	kv_checks();
 	icmp_checks();
+	mqtt_checks();
 	oled_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");
