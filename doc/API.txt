@@ -290,6 +290,21 @@ waits forever, 0 polls), UX_ENOENT (no such host, refused) or UX_EIO.
 ux_sock_recv() returns 0 once the peer closed; ux_sock_send() sends all,
 or returns what was sent before an error.
 
+    ux_err_t ux_ping(const char *host, long ms, long *us)
+        One ICMP echo on a raw lwIP socket: *us the time to the reply.
+        UX_ETIMEOUT after ms or when the send is refused, UX_ENOENT if
+        host does not resolve, UX_ENOTSUP on the Wio.
+
+The packets are built and recognized by espux_icmp.h (lib/icmp.c),
+portable, for platforms which send them on their own sockets (a Linux
+ICMP socket in esh's Unix port):
+
+    void ux_icmp_echo(uint8_t *buf, uint16_t id, uint16_t seq)
+        An echo request of UX_ICMP_LEN (24) bytes, checksum included.
+    int ux_icmp_reply(const uint8_t *buf, int len, int id, uint16_t seq)
+        1 if buf is the reply to it, with or without its IPv4 header,
+        of any id when id is -1 (Linux's ICMP sockets put their own).
+
 
 RAM disk: espux_ramfs.h (ESP-IDF only)
 --------------------------------------

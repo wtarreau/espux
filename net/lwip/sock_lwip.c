@@ -10,6 +10,10 @@
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
 #include "espux_sock.h"
+#include "espux_icmp.h"
+#ifndef UX_WIO
+#include "esp_timer.h"
+#endif
 
 #ifdef UX_WIO
 #define sel lwip_select
@@ -73,6 +77,57 @@ ux_err_t ux_resolve(const char *host, uint32_t *addr)
 	memcpy(addr, he->h_addr_list[0], 4);
 	return UX_OK;
 }
+
+#ifdef UX_WIO
+ux_err_t ux_ping(const char *host, long ms, long *us)
+{
+	(void)host; (void)ms;
+	*us = 0;
+	return UX_ENOTSUP;
+}
+#else
+ux_err_t ux_ping(const char *host, long ms, long *us)
+{
+	static uint16_t seq;
+	struct sockaddr_in sa;
+	uint8_t pkt[UX_ICMP_LEN], buf[64];
+	int64_t t0, now;
+	ux_err_t e;
+	int s, n;
+
+	*us = 0;
+	memset(&sa, 0, sizeof(sa));
+	sa.sin_family = AF_INET;
+	if ((e = ux_resolve(host, (uint32_t *)&sa.sin_addr.s_addr)) != UX_OK)
+		return e;
+	s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+	if (s < 0)
+		return UX_EIO;
+	ux_icmp_echo(pkt, 0x5578, ++seq);
+	t0 = esp_timer_get_time();
+	/* a send refused (no route...): no reply either */
+	if (sendto(s, pkt, sizeof(pkt), 0, (struct sockaddr *)&sa, sizeof(sa)) != sizeof(pkt)) {
+		close(s);
+		return UX_ETIMEOUT;
+	}
+	/* other ICMP packets may come first: until ours or the time is out */
+	e = UX_ETIMEOUT;
+	for (;;) {
+		now = esp_timer_get_time();
+		if (now - t0 >= (int64_t)ms * 1000 ||
+		    wait_fd(s, (int)(ms - (now - t0) / 1000)) <= 0)
+			break;
+		n = recv(s, buf, sizeof(buf), 0);
+		if (n > 0 && ux_icmp_reply(buf, n, 0x5578, seq)) {
+			*us = esp_timer_get_time() - t0;
+			e = UX_OK;
+			break;
+		}
+	}
+	close(s);
+	return e;
+}
+#endif
 
 static ux_err_t sock_addr(const char *host, int port, struct sockaddr_in *sa)
 {

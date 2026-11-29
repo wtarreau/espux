@@ -14,6 +14,7 @@
 #include "espux_font.h"
 #include "espux_seg7.h"
 #include "espux_debounce.h"
+#include "espux_icmp.h"
 #include "espux_oled.h"
 #include "espux_sys.h"
 #include <stdlib.h>
@@ -415,6 +416,32 @@ static int kv_cat(void *arg, const char *name)
 	return 0;
 }
 
+/* an echo request and the replies it accepts */
+static void icmp_checks(void)
+{
+	uint8_t q[UX_ICMP_LEN], r[20 + UX_ICMP_LEN];
+	uint32_t sum = 0;
+	int i;
+
+	ux_icmp_echo(q, 0x1234, 7);
+	for (i = 0; i < UX_ICMP_LEN; i += 2)
+		sum += q[i] << 8 | q[i + 1];
+	while (sum >> 16)
+		sum = (sum & 0xffff) + (sum >> 16);
+	check("icmp sum", "", sum == 0xffff && q[0] == 8 ? 0 : -1, "");
+	/* the reply: type 0, same id and seq, after an IPv4 header or not */
+	memset(r, 0, 20);
+	r[0] = 0x45;
+	memcpy(r + 20, q, UX_ICMP_LEN);
+	r[20] = 0;
+	check("icmp reply", "", ux_icmp_reply(r, sizeof(r), 0x1234, 7) &&
+	      ux_icmp_reply(r + 20, UX_ICMP_LEN, 0x1234, 7) &&
+	      ux_icmp_reply(r + 20, UX_ICMP_LEN, -1, 7) ? 0 : -1, "");
+	check("icmp other", "", !ux_icmp_reply(r, sizeof(r), 0x1234, 8) &&
+	      !ux_icmp_reply(r, sizeof(r), 0x1235, 7) &&
+	      !ux_icmp_reply(q, UX_ICMP_LEN, 0x1234, 7) ? 0 : -1, "");
+}
+
 static void kv_checks(void)
 {
 	char ns[64] = "";
@@ -783,6 +810,7 @@ int main(int argc, char **argv)
 	seg7_checks();
 	deb_checks();
 	kv_checks();
+	icmp_checks();
 	oled_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");

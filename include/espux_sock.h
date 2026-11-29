@@ -28,6 +28,12 @@ extern "C" {
  */
 ux_err_t ux_resolve(const char *host, uint32_t *addr);
 
+/* one ICMP echo to host: *us the time to its reply; UX_ETIMEOUT after ms
+ * or if it cannot be reached, UX_ENOENT if host does not resolve,
+ * UX_ENOTSUP on the Wio
+ */
+ux_err_t ux_ping(const char *host, long ms, long *us);
+
 /* a connected socket to host:port */
 int ux_tcp_connect(const char *host, int port);
 
