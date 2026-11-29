@@ -894,7 +894,9 @@ answer at these calls.
         application did it) and started, nothing joined. The memory is
         checked first: a failure halfway would not give it all back.
         UX_ENOMEM, UX_ENOENT (no NVS), UX_EIO. The driver's messages are
-        silenced: the errors are returned.
+        silenced: the errors are returned. On the ESP8266, whose driver
+        cannot tell whether it was initialized, an application which
+        initializes Wi-Fi itself must not call ux_wifi_start().
 
     ux_err_t ux_eth_qemu_start(void)
         QEMU's open_eth card instead of Wi-Fi, for tests; UX_ENOTSUP

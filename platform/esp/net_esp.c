@@ -125,11 +125,23 @@ ux_err_t ux_net_init(void)
 	return UX_OK;
 }
 
+#if !UX_ESP_IDF
+static int wifi_init_done;      /* esp_wifi_init() was called here */
+#endif
+
+/* Wi-Fi's driver is initialized, by espux or by the application. On
+ * the ESP8266, esp_wifi_get_mode() always succeeds, even before
+ * esp_wifi_init(), so only espux's own initialization is known there
+ */
 static int wifi_inited(void)
 {
+#if UX_ESP_IDF
 	wifi_mode_t m;
 
 	return esp_wifi_get_mode(&m) == ESP_OK;
+#else
+	return wifi_init_done;
+#endif
 }
 
 /* heap taken by Wi-Fi, measured on ESP32: 10 kB for lwIP and the event
@@ -183,6 +195,8 @@ ux_err_t ux_wifi_start(void)
 		}
 #else
 		e = esp_wifi_init(&cfg);
+		if (e == ESP_OK)
+			wifi_init_done = 1;
 #endif
 		if (e != ESP_OK)
 			return e == ESP_ERR_NO_MEM ? UX_ENOMEM : UX_EIO;
@@ -239,7 +253,7 @@ ux_err_t ux_wifi_join(const char *ssid, const char *key)
 	r = ux_net_init();
 	if (r != UX_OK)
 		return r;
-	if (esp_wifi_get_mode(&m) != ESP_OK)
+	if (!wifi_inited() || esp_wifi_get_mode(&m) != ESP_OK)
 		return UX_EBUSY;
 	if (ssid) {
 		if (!*ssid || strlen(ssid) >= sizeof(wc.sta.ssid) ||
