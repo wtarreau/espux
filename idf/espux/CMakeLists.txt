@@ -5,7 +5,7 @@
 # to nothing; the requirements are listed in all cases, being resolved
 # before the configuration is read.
 set(S ../../src)
-set(srcs "${S}/hw_esp.c")
+set(srcs "${S}/hw_esp.c" "${S}/cp437.c" "${S}/font8x8.c" "${S}/font8x16.c")
 
 if(IDF_TARGET STREQUAL "esp8266")
 	idf_component_register(SRCS ${srcs}
