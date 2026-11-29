@@ -114,12 +114,19 @@ ux_err_t ux_oled_fb_init(struct ux_oled *o, struct ux_fb *f, void *px, uint32_t 
 void ux_oled_flush(void *arg, int x, int y, int w, int h)
 {
 	struct ux_oled *o = arg;
-	const struct ux_fb *f = o->fb;
+
+	if (o->fb && o->fb->bpp == 1 && o->fb->w == o->cfg.w)
+		ux_oled_draw(o, o->fb->px, x, y, w, h);
+}
+
+void ux_oled_draw(struct ux_oled *o, const uint8_t *px, int x, int y, int w, int h)
+{
 	uint8_t b[CHUNK + 1];
-	int p, p0, p1, c, k, n = 0, v;
+	unsigned i;
+	int p, p0, p1, c, k, n = 0, v, row;
 	ux_err_t e;
 
-	if (!f || w <= 0 || h <= 0)
+	if (!px || w <= 0 || h <= 0)
 		return;
 	/* clipped to the panel, whole pages */
 	if (x < 0)
@@ -139,9 +146,14 @@ void ux_oled_flush(void *arg, int x, int y, int w, int h)
 	b[0] = 0x40;
 	for (p = p0; e == UX_OK && p <= p1; p++) {
 		for (c = x; c < x + w; c++) {
-			for (v = 0, k = 0; k < 8; k++)
-				if (ux_gfx_get(f, c, p * 8 + k) > 0)
+			for (v = 0, k = 0; k < 8; k++) {
+				row = p * 8 + k;
+				if (row >= o->cfg.h)
+					break;
+				i = (unsigned)row * o->cfg.w + c;
+				if (px[i >> 3] & (0x80 >> (i & 7)))
 					v |= 1 << k;
+			}
 			b[++n] = v;
 			if (n == CHUNK) {
 				e = xfer(o, b, n + 1);

@@ -52,6 +52,13 @@ ux_err_t ux_oled_fb_init(struct ux_oled *o, struct ux_fb *f, void *px, uint32_t 
  */
 void ux_oled_flush(void *arg, int x, int y, int w, int h);
 
+/* the rectangle x,y,w,h of px sent, px being the panel's w x h pixels at
+ * 1 bpp as espux_gfx.h lays them out (row after row, the leftmost pixel
+ * in the high bit): for an application with a framebuffer of its own,
+ * without struct ux_fb; an error goes to o->err
+ */
+void ux_oled_draw(struct ux_oled *o, const uint8_t *px, int x, int y, int w, int h);
+
 /* the brightness, 0 to 100 % (the panel stays on at 0) */
 ux_err_t ux_oled_contrast(struct ux_oled *o, int pct);
 
