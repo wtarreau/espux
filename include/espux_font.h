@@ -11,17 +11,10 @@
 #include <stdint.h>
 #include "espux.h"
 
-extern const uint8_t ux_font8x8[256 * 8];     /* src/font8x8.c */
-extern const uint8_t ux_font8x16[256 * 16];   /* src/font8x16.c */
+extern const uint8_t ux_font8x8[256 * 8];     /* lib/font8x8.c */
+extern const uint8_t ux_font8x16[256 * 16];   /* lib/font8x16.c */
 
-/* the Unicode of CP437 character c (0 to 255) */
-unsigned ux_cp437_unicode(int c);
-
-/* the CP437 code of the character at *s, which moves past it: UTF-8, or
- * else one byte of ISO-8859-1 (Latin-1 terminals); 0xff (a blank) when
- * the code page has none. The control characters 0x00-0x1f and 0x7f are
- * returned as they are.
- */
-int ux_cp437_next(const char **s);
+/* the character set of the fonts */
+#include "espux_cp437.h"
 
 #endif

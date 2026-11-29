@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * espux - code page 437, see espux_font.h. tools/mkfont.py reads the
+ * espux - code page 437 and UTF-8, see espux_cp437.h. tools/mkfont.py reads the
  * tables below to find the glyphs of the fonts.
  */
-#include "espux_font.h"
+#include "espux_cp437.h"
 
 /* Unicode of CP437 0x00-0x1f (the PC's glyphs) and 0x80-0xff */
 static const uint16_t cp_lo[32] = {
@@ -42,11 +42,63 @@ unsigned ux_cp437_unicode(int c)
 	return c < 0x80 ? (unsigned)c : cp_hi[c - 0x80];
 }
 
+int ux_cp437_find(unsigned u)
+{
+	int c;
+
+	if (u < 0x80)
+		return u;
+	for (c = 0; c < 128; c++)
+		if (cp_hi[c] == u)
+			return 0x80 + c;
+	for (c = 1; c < 32; c++)
+		if (cp_lo[c] == u)
+			return c;
+	return u == 0x2302 ? 0x7f : 0xff;
+}
+
+long ux_utf8_get(int b, int (*get)(void *arg), void *arg)
+{
+	unsigned long u;
+	int n, c;
+
+	if (b < 0x80)
+		return b;
+	n = b >= 0xf0 && b < 0xf5 ? 3 : b >= 0xe0 && b < 0xf0 ? 2 : b >= 0xc2 && b < 0xe0 ? 1 : -1;
+	if (n < 0)
+		return -1;
+	u = b & (0x3f >> n);
+	while (n--) {
+		c = get(arg);
+		if (c < 0 || (c & 0xc0) != 0x80)
+			return -1;
+		u = u << 6 | (c & 0x3f);
+	}
+	return u;
+}
+
+int ux_utf8_put(char *buf, unsigned u)
+{
+	if (u < 0x80) {
+		buf[0] = u;
+		return 1;
+	}
+	if (u < 0x800) {
+		buf[0] = 0xc0 | (u >> 6);
+		buf[1] = 0x80 | (u & 0x3f);
+		return 2;
+	}
+	buf[0] = 0xe0 | (u >> 12 & 0x0f);
+	buf[1] = 0x80 | ((u >> 6) & 0x3f);
+	buf[2] = 0x80 | (u & 0x3f);
+	return 3;
+}
+
 int ux_cp437_next(const char **s)
 {
 	const unsigned char *p = (const unsigned char *)*s;
 	unsigned u = *p++;
-	int n = 0, i, c;
+	int n = 0, i;
 
 	if (u >= 0xf0 && u < 0xf5)
 		u &= 0x07, n = 3;
@@ -61,13 +113,5 @@ int ux_cp437_next(const char **s)
 	else
 		p += n;
 	*s = (const char *)p;
-	if (u < 0x80)
-		return u;
-	for (c = 0; c < 128; c++)
-		if (cp_hi[c] == u)
-			return 0x80 + c;
-	for (c = 1; c < 32; c++)
-		if (cp_lo[c] == u)
-			return c;
-	return 0xff;
+	return ux_cp437_find(u);
 }

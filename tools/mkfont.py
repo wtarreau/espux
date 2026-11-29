@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Generates espux's CP437 fonts (src/font8x*.c) from the Linux console
+# Generates espux's CP437 fonts (lib/font8x*.c) from the Linux console
 # fonts of console-setup (public domain), looking each CP437 character up
-# by its Unicode in ../src/cp437.c, in the fonts given in order. A
+# by its Unicode in ../lib/cp437.c, in the fonts given in order. A
 # glyph is only taken for the first character it is listed for, the next
 # ones being approximations (e.g. double lines drawn as single ones).
 #
-#   python3 tools/mkfont.py 8 >src/font8x8.c
-#   python3 tools/mkfont.py 16 >src/font8x16.c
+#   python3 tools/mkfont.py 8 >lib/font8x8.c
+#   python3 tools/mkfont.py 16 >lib/font8x16.c
 #
 # The fonts are taken from /usr/share/consolefonts unless other files are
 # given after the height. In the 8x8 font, the glyphs the fonts lack or
@@ -16,7 +16,7 @@
 import gzip, os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-src = open(os.path.join(here, '../src/cp437.c')).read()
+src = open(os.path.join(here, '../lib/cp437.c')).read()
 tab = lambda name: [int(x, 16) for x in
                     re.findall(r'0x([0-9a-f]{4})', src.split(name + ' = {')[1].split('};')[0])]
 lo, hi = tab('cp_lo[32]'), tab('cp_hi[128]')
