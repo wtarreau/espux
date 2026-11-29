@@ -107,6 +107,17 @@ PWM, I2C, DHT and ADC take the pin over from the others.
         after ms (forever if < 0), UX_EINTR on a break. The pins are
         watched as they are, inputs or outputs.
 
+    ux_err_t ux_pin_latch(int n, enum ux_edge edge)
+    int ux_pin_latched(int n)
+    void ux_pin_unlatch(int n)
+        A latch on pin n, set by an interrupt at each edge (UX_FALL for
+        a button to the ground), so that a pulse shorter than the polls
+        of the application is not missed: ux_pin_latched() is 1 when an
+        edge came since it was last asked, and forgets it. Up to
+        UX_LATCH_PINS (8) pins; UX_EBUSY when full or without an
+        interrupt on that pin. ux_pulse, ux_count and ux_pin_wait take
+        the pin's interrupt meanwhile, and give it back to the latch.
+
     ux_err_t ux_pulse(int n, int level, long ms, long *us,
                        ux_break_fn brk, void *arg)
         The length in us of the next pulse at level (0 or 1), a pulse

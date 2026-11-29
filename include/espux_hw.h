@@ -118,6 +118,18 @@ enum ux_wait { UX_W_RISE, UX_W_FALL, UX_W_ANY, UX_W_LOW, UX_W_HIGH };
 ux_err_t ux_pin_wait(const int *pins, int n, enum ux_wait cond, long ms, int *pin,
                      ux_break_fn brk, void *arg);
 
+/* a latch on pin n set by an interrupt at each edge, so that a pulse
+ * shorter than the application's polls is not missed (a button tap):
+ * ux_pin_latched() is 1 if an edge came since last asked, and forgets
+ * it. UX_EBUSY when UX_LATCH_PINS pins are latched already or the pin
+ * has no interrupt. ux_pulse, ux_count and ux_pin_wait borrow the pin's
+ * interrupt and give it back.
+ */
+#define UX_LATCH_PINS 8
+ux_err_t ux_pin_latch(int n, enum ux_edge edge);
+int ux_pin_latched(int n);
+void ux_pin_unlatch(int n);
+
 /* *t10, *h10: temperature and humidity in tenths from a DHT22 (AM2302)
  * or DHT11 (type 22 or 11) on pin n; a reading within 2 s of the last
  * one on the same pin gives the same values (the sensor needs the

@@ -244,6 +244,106 @@ static int isr_service(void)
 	return isr_ready ? 0 : -1;
 }
 
+/* ---- latches ---- */
+
+static struct latch {
+	int pin1;                       /* the pin + 1, 0: free */
+	gpio_int_type_t type;
+	volatile unsigned hits;         /* edges, counted by the interrupt */
+	unsigned seen;                  /* hits when last asked */
+} latches[UX_LATCH_PINS];
+
+static void IRAM_ATTR latch_isr(void *arg)
+{
+	((struct latch *)arg)->hits++;
+}
+
+static struct latch *latch_find(int n)
+{
+	int i;
+
+	for (i = 0; i < UX_LATCH_PINS; i++)
+		if (latches[i].pin1 == n + 1)
+			return &latches[i];
+	return NULL;
+}
+
+static int latch_arm(struct latch *l, int n)
+{
+	if (gpio_set_intr_type(n, l->type) != ESP_OK ||
+	    gpio_isr_handler_add(n, latch_isr, l) != ESP_OK)
+		return -1;
+#if !CONFIG_IDF_TARGET_ESP8266
+	gpio_intr_enable(n);
+#endif
+	return 0;
+}
+
+/* the interrupt of pin n back to its latch, if any, after another use */
+static void latch_restore(int n)
+{
+	struct latch *l;
+
+	take();
+	if ((l = latch_find(n)))
+		latch_arm(l, n);
+	give(UX_OK);
+}
+
+ux_err_t ux_pin_latch(int n, enum ux_edge edge)
+{
+	static const gpio_int_type_t types[] = {
+		GPIO_INTR_POSEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_ANYEDGE
+	};
+	struct latch *l;
+
+	if (!ux_pin_ok(n) || edge < UX_RISE || edge > UX_ANY)
+		return UX_EINVAL;
+	take();
+	if (isr_service() < 0)
+		return give(UX_EBUSY);
+	l = latch_find(n);
+	if (!l && !(l = latch_find(-1)))
+		return give(UX_EBUSY);
+	l->type = types[edge];
+	l->seen = l->hits;
+	l->pin1 = n + 1;
+	if (latch_arm(l, n) < 0) {
+		l->pin1 = 0;
+		return give(UX_EBUSY);
+	}
+	return give(UX_OK);
+}
+
+int ux_pin_latched(int n)
+{
+	struct latch *l;
+	unsigned h;
+	int r = 0;
+
+	take();
+	if ((l = latch_find(n))) {
+		h = l->hits;
+		r = h != l->seen;
+		l->seen = h;
+	}
+	give(UX_OK);
+	return r;
+}
+
+void ux_pin_unlatch(int n)
+{
+	struct latch *l;
+
+	take();
+	if ((l = latch_find(n))) {
+		gpio_isr_handler_remove(n);
+		gpio_set_intr_type(n, GPIO_INTR_DISABLE);
+		l->pin1 = 0;
+	}
+	give(UX_OK);
+}
+
 /* ---- pulses ---- */
 
 struct gpulse {
@@ -291,6 +391,7 @@ ux_err_t ux_pulse(int n, int level, long ms, long *us, ux_break_fn brk, void *ar
 	if (isr_service() || gpio_set_intr_type(n, GPIO_INTR_ANYEDGE) != ESP_OK ||
 	    gpio_isr_handler_add(n, pulse_isr, &p) != ESP_OK) {
 		vSemaphoreDelete(p.sem);
+		latch_restore(n);
 		return UX_EBUSY;
 	}
 #if !CONFIG_IDF_TARGET_ESP8266
@@ -305,6 +406,7 @@ ux_err_t ux_pulse(int n, int level, long ms, long *us, ux_break_fn brk, void *ar
 	}
 	gpio_isr_handler_remove(n);
 	gpio_set_intr_type(n, GPIO_INTR_DISABLE);
+	latch_restore(n);
 	vSemaphoreDelete(p.sem);
 	return UX_OK;
 }
@@ -360,14 +462,17 @@ ux_err_t ux_count(int n, long ms, enum ux_edge edge, unsigned long *count,
 	if (isr_service() ||
 	    gpio_set_intr_type(n, edge == UX_RISE ? GPIO_INTR_POSEDGE : edge == UX_FALL ?
 	                          GPIO_INTR_NEGEDGE : GPIO_INTR_ANYEDGE) != ESP_OK ||
-	    gpio_isr_handler_add(n, count_isr, (void *)&c) != ESP_OK)
+	    gpio_isr_handler_add(n, count_isr, (void *)&c) != ESP_OK) {
+		latch_restore(n);
 		return UX_EBUSY;
+	}
 #if !CONFIG_IDF_TARGET_ESP8266
 	gpio_intr_enable(n);
 #endif
 	wait_ms(ms, brk, arg);
 	gpio_isr_handler_remove(n);
 	gpio_set_intr_type(n, GPIO_INTR_DISABLE);
+	latch_restore(n);
 #endif
 	*count = c;
 	return UX_OK;
@@ -432,6 +537,7 @@ ux_err_t ux_pin_wait(const int *pins, int n, enum ux_wait cond, long ms, int *pi
 		for (k = 0; k < n; k++) {
 			if (gpio_set_intr_type(pins[k], types[cond]) != ESP_OK ||
 			    gpio_isr_handler_add(pins[k], wait_isr, &w.p[k]) != ESP_OK) {
+				latch_restore(pins[k]);
 				r = UX_EBUSY;
 				break;
 			}
@@ -461,6 +567,7 @@ ux_err_t ux_pin_wait(const int *pins, int n, enum ux_wait cond, long ms, int *pi
 	while (k-- > 0) {
 		gpio_isr_handler_remove(pins[k]);
 		gpio_set_intr_type(pins[k], GPIO_INTR_DISABLE);
+		latch_restore(pins[k]);
 	}
 	give(UX_OK);
 	vSemaphoreDelete(w.sem);

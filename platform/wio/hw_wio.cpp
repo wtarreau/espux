@@ -224,11 +224,96 @@ static void irq_attach(int pin, void (*fn)(void), int mode)
 	attachInterrupt(pin, fn, mode);
 }
 
-static void irq_detach(int pin)
+static void irq_release(int pin)
 {
 	detachInterrupt(pin);
 	/* back to a GPIO, keeping its pull resistor */
 	PIN_GROUP(pin).PINCFG[g_APinDescription[pin].ulPin].bit.PMUXEN = 0;
+}
+
+/* ---- latches: one handler per slot, as the core's give no argument ---- */
+
+static struct {
+	int pin1;                       /* the pin + 1, 0: free */
+	int mode;
+	volatile unsigned hits;         /* edges, counted by the interrupt */
+	unsigned seen;                  /* hits when last asked */
+} latches[UX_LATCH_PINS];
+
+#define LATCH_ISR(i) static void latch_isr##i(void) { latches[i].hits++; }
+LATCH_ISR(0) LATCH_ISR(1) LATCH_ISR(2) LATCH_ISR(3)
+LATCH_ISR(4) LATCH_ISR(5) LATCH_ISR(6) LATCH_ISR(7)
+static void (*const latch_isr[UX_LATCH_PINS])(void) = {
+	latch_isr0, latch_isr1, latch_isr2, latch_isr3, latch_isr4, latch_isr5, latch_isr6, latch_isr7,
+};
+
+/* the slot of pin n, of a free one if n is -1; -1 if none */
+static int latch_find(int n)
+{
+	int i;
+
+	for (i = 0; i < UX_LATCH_PINS; i++)
+		if (latches[i].pin1 == n + 1)
+			return i;
+	return -1;
+}
+
+/* the interrupt of pin given up: back to its latch, if any */
+static void irq_detach(int pin)
+{
+	int i;
+
+	irq_release(pin);
+	if ((i = latch_find(pin)) >= 0)
+		irq_attach(pin, latch_isr[i], latches[i].mode);
+}
+
+ux_err_t ux_pin_latch(int n, enum ux_edge edge)
+{
+	int i;
+
+	if (!ux_pin_ok(n) || edge < UX_RISE || edge > UX_ANY)
+		return UX_EINVAL;
+	if (!irq_ok(n))
+		return UX_EBUSY;
+	lock();
+	if ((i = latch_find(n)) < 0 && (i = latch_find(-1)) < 0) {
+		unlock();
+		return UX_EBUSY;
+	}
+	latches[i].mode = edge == UX_RISE ? RISING : edge == UX_FALL ? FALLING : CHANGE;
+	latches[i].seen = latches[i].hits;
+	latches[i].pin1 = n + 1;
+	irq_attach(n, latch_isr[i], latches[i].mode);
+	unlock();
+	return UX_OK;
+}
+
+int ux_pin_latched(int n)
+{
+	unsigned h;
+	int i, r = 0;
+
+	lock();
+	if ((i = latch_find(n)) >= 0) {
+		h = latches[i].hits;
+		r = h != latches[i].seen;
+		latches[i].seen = h;
+	}
+	unlock();
+	return r;
+}
+
+void ux_pin_unlatch(int n)
+{
+	int i;
+
+	lock();
+	if ((i = latch_find(n)) >= 0) {
+		latches[i].pin1 = 0;
+		irq_release(n);
+	}
+	unlock();
 }
 
 ux_err_t ux_pulse(int n, int level, long ms, long *us, ux_break_fn brk, void *arg)
