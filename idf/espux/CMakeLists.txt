@@ -23,7 +23,7 @@ else()
 	                 "${S}/buttons_esp.c" "${S}/btkb_esp.c")
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "../../include"
-		REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_pcnt
+		REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_pcnt esp_driver_rmt
 		         esp_driver_spi esp_driver_sdmmc esp_driver_sdspi esp_driver_uart
 		         esp_driver_usb_serial_jtag esp_adc esp_timer esp_rom vfs heap
 		         fatfs sdmmc littlefs esp_partition bt esp_hid nvs_flash

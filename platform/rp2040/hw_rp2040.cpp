@@ -19,6 +19,7 @@
 #include <hardware/pwm.h>
 #include <hardware/clocks.h>
 #include <hardware/sync.h>
+#include <hardware/pio.h>
 #include "espux_hw.h"
 
 #define NPINS 30
@@ -742,4 +743,76 @@ ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
 	}
 	unlock();
 	return e;
+}
+
+/* ---- WS2812: a PIO state machine at 8 MHz, 10 cycles a bit: high 2,
+ * then the bit for 5 more, then low 3. The program, side-set 1 pin:
+ *
+ *   0  out x, 1        side 0 [2]
+ *   1  jmp !x, 3       side 1 [1]
+ *   2  jmp 0           side 1 [4]
+ *   3  nop             side 0 [4]   (mov y, y)
+ *
+ * The pin is given back to the SIO afterwards, driven low.
+ */
+static const uint16_t ws_code[] = { 0x6221, 0x1123, 0x1400, 0xa442 };
+static const struct pio_program ws_prog = { ws_code, 4, -1 };
+static PIO ws_pio;
+static int ws_sm = -1, ws_off;
+
+ux_err_t ux_ws2812(int pin, const uint8_t *buf, int len)
+{
+	pio_sm_config c;
+	int i;
+
+	if (!ux_pin_ok(pin) || len < 0)
+		return UX_EINVAL;
+	lock();
+	if (ws_sm < 0) {
+		PIO p[] = { pio0, pio1 };
+
+		for (i = 0; i < 2 && ws_sm < 0; i++) {
+			if (!pio_can_add_program(p[i], &ws_prog))
+				continue;
+			ws_sm = pio_claim_unused_sm(p[i], false);
+			if (ws_sm >= 0) {
+				ws_pio = p[i];
+				ws_off = pio_add_program(p[i], &ws_prog);
+			}
+		}
+		if (ws_sm < 0) {
+			unlock();
+			return UX_EBUSY;
+		}
+	}
+	pwm_release(pin);
+	pin_forget(pin);
+	gpio_put(pin, 0);
+	gpio_set_dir(pin, GPIO_OUT);
+	c = pio_get_default_sm_config();
+	sm_config_set_wrap(&c, ws_off, ws_off + 3);
+	sm_config_set_sideset(&c, 1, false, false);
+	sm_config_set_sideset_pins(&c, pin);
+	/* 8 bits a word, most significant first, pulled as needed */
+	sm_config_set_out_shift(&c, false, true, 8);
+	sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+	sm_config_set_clkdiv(&c, clock_get_hz(clk_sys) / 8000000.0f);
+	pio_gpio_init(ws_pio, pin);
+	pio_sm_set_consecutive_pindirs(ws_pio, ws_sm, pin, 1, true);
+	pio_sm_init(ws_pio, ws_sm, ws_off, &c);
+	pio_sm_set_enabled(ws_pio, ws_sm, true);
+	for (i = 0; i < len; i++)
+		pio_sm_put_blocking(ws_pio, ws_sm, (uint32_t)buf[i] << 24);
+	/* the FIFO empty, then the last bit out (12.5 us at most) */
+	while (!pio_sm_is_tx_fifo_empty(ws_pio, ws_sm))
+		;
+	delayMicroseconds(20);
+	pio_sm_set_enabled(ws_pio, ws_sm, false);
+	gpio_set_function(pin, GPIO_FUNC_SIO);
+	gpio_put(pin, 0);
+	gpio_set_dir(pin, GPIO_OUT);
+	outputs |= 1UL << pin;
+	delayMicroseconds(300);
+	unlock();
+	return UX_OK;
 }

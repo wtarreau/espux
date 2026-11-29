@@ -31,6 +31,12 @@
 #if SOC_PCNT_SUPPORTED
 #include "driver/pulse_cnt.h"
 #endif
+#if !CONFIG_IDF_TARGET_ESP8266
+#include "driver/rmt_tx.h"
+#else
+#include "esp_clk.h"
+#include "esp8266/gpio_struct.h"
+#endif
 #include "espux_hw.h"
 
 static SemaphoreHandle_t lock;
@@ -152,9 +158,12 @@ static void pad_gpio(int n)
 }
 
 /* the pin taken from PWM and from the outputs, as a GPIO */
+static void ws_release(int n);
+
 static void pin_take(int n)
 {
 	pwm_release(n);
+	ws_release(n);
 	outputs &= ~(1ULL << n);
 	pad_gpio(n);
 }
@@ -1243,5 +1252,122 @@ ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
 		return UX_EINVAL;
 	take();
 	return give(i2c_run(addr, w, wn, r, rn));
+}
+#endif
+
+/* ---- WS2812 ---- */
+
+#if !CONFIG_IDF_TARGET_ESP8266
+/* an RMT channel at 10 MHz, kept on its pin between calls (deleting it
+ * would leave the line floating) until the pin is taken for another use
+ */
+static rmt_channel_handle_t ws_ch;
+static rmt_encoder_handle_t ws_enc;
+static int ws_pin = -1;
+
+static void ws_release(int n)
+{
+	if (n != ws_pin || !ws_ch)
+		return;
+	rmt_disable(ws_ch);
+	rmt_del_channel(ws_ch);
+	ws_ch = NULL;
+	ws_pin = -1;
+}
+
+ux_err_t ux_ws2812(int n, const uint8_t *buf, int len)
+{
+	rmt_transmit_config_t t = { .loop_count = 0 };
+	esp_err_t e;
+
+	if (!ux_pin_out_ok(n) || len < 0)
+		return UX_EINVAL;
+	take();
+	if (n != ws_pin) {
+		rmt_tx_channel_config_t c = {
+			.gpio_num = n,
+			.clk_src = RMT_CLK_SRC_DEFAULT,
+			.resolution_hz = 10000000,
+			.mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL,
+			.trans_queue_depth = 1,
+		};
+
+		if (ws_ch)
+			ws_release(ws_pin);
+		pin_take(n);
+		if (!ws_enc) {
+			/* 0: 0.3 us high, 0.9 low; 1: 0.9 high, 0.3 low */
+			rmt_bytes_encoder_config_t b = {
+				.bit0 = { .level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9 },
+				.bit1 = { .level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3 },
+				.flags.msb_first = 1,
+			};
+
+			if (rmt_new_bytes_encoder(&b, &ws_enc) != ESP_OK) {
+				ws_enc = NULL;
+				return give(UX_ENOMEM);
+			}
+		}
+		if (rmt_new_tx_channel(&c, &ws_ch) != ESP_OK) {
+			ws_ch = NULL;
+			return give(UX_EBUSY);
+		}
+		rmt_enable(ws_ch);
+		ws_pin = n;
+		outputs |= 1ULL << n;
+	}
+	e = len ? rmt_transmit(ws_ch, ws_enc, buf, len, &t) : ESP_OK;
+	if (e == ESP_OK)
+		e = rmt_tx_wait_all_done(ws_ch, 1000 + len / 30);
+	esp_rom_delay_us(300);
+	return give(e == ESP_OK ? UX_OK : UX_EIO);
+}
+#else
+static void ws_release(int n)
+{
+	(void)n;
+}
+
+static inline uint32_t ccount(void)
+{
+	uint32_t c;
+
+	__asm__ __volatile__("rsr %0, ccount" : "=a"(c));
+	return c;
+}
+
+/* by the cycle counter, with interrupts off: 0.4 us high for a 0, 0.8
+ * for a 1, a bit every 1.25 us
+ */
+ux_err_t ux_ws2812(int n, const uint8_t *buf, int len)
+{
+	uint32_t mhz = esp_clk_cpu_freq() / 1000000, mask = 1UL << n;
+	uint32_t t0 = mhz * 40 / 100, t1 = mhz * 80 / 100, per = mhz * 125 / 100;
+	uint32_t start, t;
+	int i, m;
+
+	if (!ux_pin_out_ok(n) || n > 15 || len < 0)
+		return UX_EINVAL;
+	take();
+	pin_take(n);
+	gpio_set_direction(n, GPIO_MODE_OUTPUT);
+	gpio_set_level(n, 0);
+	outputs |= 1ULL << n;
+	portENTER_CRITICAL();
+	start = ccount() - per;
+	for (i = 0; i < len; i++)
+		for (m = 0x80; m; m >>= 1) {
+			t = buf[i] & m ? t1 : t0;
+			while (ccount() - start < per)
+				;
+			start = ccount();
+			GPIO.out_w1ts = mask;
+			while (ccount() - start < t)
+				;
+			GPIO.out_w1tc = mask;
+		}
+	portEXIT_CRITICAL();
+	os_delay_us(300);
+	return give(UX_OK);
 }
 #endif

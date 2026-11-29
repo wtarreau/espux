@@ -138,6 +138,17 @@ PWM, I2C, DHT and ADC take the pin over from the others.
         pin waits. UX_ETIMEOUT: no sensor; UX_EIO: damaged answer,
         try again in 2 s. Interrupts are off for about 4 ms.
 
+    ux_err_t ux_ws2812(int n, const uint8_t *buf, int len)
+        Sends len bytes to a chain of WS2812 LEDs (NeoPixel, SK6812,
+        WS2813...) on pin n at 800 kHz, unchanged: 3 bytes per LED in
+        the chain's order (G, R, B for most; 4 for RGBW ones), the
+        first LED first, then 300 us low to latch them. The pin stays
+        an output, low. ESP32: the RMT (one channel, kept on the pin
+        until it is used otherwise); RP2040: a PIO state machine;
+        ESP8266 (GPIO 0 to 15) and Wio: the CPU with interrupts off,
+        30 us per LED. A 5 V chain often reads 3.3 V levels, else needs
+        a level shifter.
+
     ux_err_t ux_adc(int n, int *mv)
     ux_err_t ux_adc_raw(int n, int *raw)
         Millivolts on an analog pin, 12 dB attenuation (0 to about 3100

@@ -154,6 +154,15 @@ ux_err_t ux_adc_raw(int n, int *raw);
 ux_err_t ux_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *h);
 #endif
 
+/* sends len bytes to a chain of WS2812 (NeoPixel, SK6812...) LEDs on
+ * pin n at 800 kHz, as they are: 3 bytes per LED in the chain's order,
+ * G, R, B for most (4 for RGBW ones), then holds the line low for the
+ * 300 us which latch them. The pin stays an output, low. ESP32: by the
+ * RMT; RP2040: by a PIO state machine; ESP8266 (GPIO 0-15) and Wio: by
+ * the CPU with interrupts off, 30 us per LED (300 LEDs: 9 ms).
+ */
+ux_err_t ux_ws2812(int n, const uint8_t *buf, int len);
+
 #if UX_HAVE_PWM
 /* a square wave of freq Hz on pin n, high during duty % of the period;
  * freq 0 stops it and gives the pin back as an input. Pins share up to

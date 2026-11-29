@@ -839,3 +839,46 @@ ux_err_t ux_i2c_xfer(int addr, const void *w, int wn, void *r, int rn)
 	unlock();
 	return e;
 }
+
+/* ---- WS2812: by the cycle counter, with interrupts off; 0.4 us high
+ * for a 0, 0.8 for a 1, a bit every 1.25 us ----
+ */
+ux_err_t ux_ws2812(int pin, const uint8_t *buf, int len)
+{
+	const uint32_t mhz = F_CPU / 1000000;
+	const uint32_t t0 = mhz * 40 / 100, t1 = mhz * 80 / 100, per = mhz * 125 / 100;
+	volatile uint32_t *set, *clr;
+	uint32_t mask, start, t;
+	int i, m;
+
+	if (!ux_pin_ok(pin) || len < 0)
+		return UX_EINVAL;
+	lock();
+	pwm_release(pin);
+	pin_forget(pin);
+	pinMode(pin, OUTPUT);
+	SET(outputs, pin);
+	set = &PIN_GROUP(pin).OUTSET.reg;
+	clr = &PIN_GROUP(pin).OUTCLR.reg;
+	mask = PIN_MASK(pin);
+	*clr = mask;
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+	noInterrupts();
+	start = DWT->CYCCNT - per;
+	for (i = 0; i < len; i++)
+		for (m = 0x80; m; m >>= 1) {
+			t = buf[i] & m ? t1 : t0;
+			while (DWT->CYCCNT - start < per)
+				;
+			start = DWT->CYCCNT;
+			*set = mask;
+			while (DWT->CYCCNT - start < t)
+				;
+			*clr = mask;
+		}
+	interrupts();
+	delayMicroseconds(300);
+	unlock();
+	return UX_OK;
+}
