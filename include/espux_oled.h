@@ -17,9 +17,16 @@ typedef ux_err_t (*ux_i2c_xfer_fn)(int addr, const void *w, int wn, void *r, int
 
 struct ux_oled_cfg {
 	int addr;               /* 7-bit address, 0 for 0x3c */
-	int w, h;               /* 128 or 64 x 32 or 64 */
-	int col_ofs;            /* the controller's column of x = 0 (64-wide
-	                         * panels: 32)
+	int w, h;               /* 8 to 128 x 16 to 64 (multiple of 8): e.g.
+	                         * 128x64, 128x32, 64x48, 72x40
+	                         */
+	int col_ofs;            /* the controller's column of x = 0: panels
+	                         * narrower than 128 are centered, (128 - w) /
+	                         * 2 (64-wide: 32, 72-wide: 28)
+	                         */
+	int iref;               /* not 0: the internal current reference
+	                         * (0xad 0x30), which the 0.42" 72x40 panels
+	                         * need
 	                         */
 	int flip;               /* not 0: rotated by 180 degrees */
 	int compins;            /* 0: guessed (0x02 for 128x32, else 0x12) */

@@ -525,23 +525,26 @@ the underline is (thick + 2) / 3.
 SSD1306 OLED: espux_oled.h (drivers/)
 -------------------------------------
 
-A monochrome OLED on I2C (128x32, 128x64 or 64x32, e.g. iot-alarm's
-128x32 at 0x3c on an ESP8285) showing a framebuffer of espux_gfx.h at 1
-bpp: 512 bytes for 128x32, the struct ux_oled (about 40 bytes) and 33
-bytes of stack, no task, no allocation. The changed area goes in I2C
-writes of up to 32 data bytes, short enough for the ESP8266's software
-I2C which masks the interrupts during each. The bus is ux_i2c_xfer()
-after ux_i2c_open() (e.g. ux_i2c_open(4, 5, 400000)), or the
-application's function of the same form in cfg.xfer (another bus, a
-test's mock).
+A monochrome OLED on I2C (128x32, 128x64, 64x48, 72x40..., e.g.
+iot-alarm's 128x32 at 0x3c on an ESP8285) showing a framebuffer of
+espux_gfx.h at 1 bpp: 512 bytes for 128x32, the struct ux_oled (about 40
+bytes) and 33 bytes of stack, no task, no allocation. The changed area
+goes in I2C writes of up to 32 data bytes, short enough for the
+ESP8266's software I2C which masks the interrupts during each. The bus
+is ux_i2c_xfer() after ux_i2c_open() (e.g. ux_i2c_open(4, 5, 400000)),
+or the application's function of the same form in cfg.xfer (another bus,
+a test's mock).
 
     ux_err_t ux_oled_open(struct ux_oled *o,
                           const struct ux_oled_cfg *cfg)
-        Sets the panel up in o: cfg.addr (0 for 0x3c), cfg.w (128 or
-        64), cfg.h (32 or 64), cfg.col_ofs (the controller's column of
-        x = 0: 32 for 64-wide panels; with flip, a panel not centred on
-        the 128 columns has 128 - w - its offset), cfg.flip (rotated by
-        180), cfg.compins (0: 0x02 for 128x32, else 0x12), cfg.xfer.
+        Sets the panel up in o: cfg.addr (0 for 0x3c), cfg.w (8 to
+        128), cfg.h (16 to 64, a multiple of 8), cfg.col_ofs (the
+        controller's column of x = 0: narrower panels are centred, 32
+        for 64-wide ones, 28 for 72-wide; with flip, a panel not centred
+        on the 128 columns has 128 - w - its offset), cfg.flip (rotated
+        by 180), cfg.compins (0: 0x02 for 128x32, else 0x12), cfg.iref
+        (the internal current reference, needed by the 0.42" 72x40
+        panels), cfg.xfer.
         Internal charge pump, horizontal addressing, the RAM cleared,
         then the display on. UX_EINVAL for a bad setting, else the
         bus': UX_EIO (nothing at addr), UX_EBUSY (bus not opened),

@@ -45,11 +45,11 @@ static ux_err_t window(struct ux_oled *o, int x0, int x1, int p0, int p1)
 
 ux_err_t ux_oled_open(struct ux_oled *o, const struct ux_oled_cfg *cfg)
 {
-	uint8_t c[26], b[CHUNK + 1];
+	uint8_t c[28], b[CHUNK + 1];
 	ux_err_t e;
 	int n = 0, i;
 
-	if ((cfg->w != 128 && cfg->w != 64) || (cfg->h != 32 && cfg->h != 64) ||
+	if (cfg->w < 8 || cfg->w > 128 || cfg->h < 16 || cfg->h > 64 || cfg->h % 8 ||
 	    cfg->col_ofs < 0 || cfg->col_ofs + cfg->w > 128 || cfg->addr < 0 || cfg->addr > 0x7f)
 		return UX_EINVAL;
 	o->cfg = *cfg;
@@ -76,6 +76,8 @@ ux_err_t ux_oled_open(struct ux_oled *o, const struct ux_oled_cfg *cfg)
 	c[n++] = 0x81, c[n++] = 0x7f;           /* contrast: the middle */
 	c[n++] = 0xd9, c[n++] = 0xf1;           /* pre-charge, charge pump */
 	c[n++] = 0xdb, c[n++] = 0x40;           /* VCOMH deselect level */
+	if (cfg->iref)
+		c[n++] = 0xad, c[n++] = 0x30;   /* internal current reference */
 	c[n++] = 0x2e;                          /* no scrolling */
 	c[n++] = 0xa4;                          /* show the RAM */
 	c[n++] = 0xa6;                          /* not inverted */

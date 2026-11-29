@@ -150,19 +150,19 @@ endif
 config UX_OLED_SSD1306
 	bool "SSD1306 OLED on I2C"
 	help
-	  A monochrome OLED panel (128x32, 128x64 or 64x32) on the I2C bus,
+	  A monochrome OLED panel (128x32, 128x64, 72x40...) on the I2C bus,
 	  drawn by drivers/ssd1306.c (espux_oled.h). The application opens
 	  the bus on these pins.
 
 if UX_OLED_SSD1306
 config UX_OLED_W
-	int "OLED width (128 or 64)"
-	range 64 128
+	int "OLED width (8 to 128, narrower ones centred)"
+	range 8 128
 	default 128
 
 config UX_OLED_H
-	int "OLED height (32 or 64)"
-	range 32 64
+	int "OLED height (16 to 64, multiple of 8)"
+	range 16 64
 	default 32
 
 config UX_OLED_ADDR
@@ -181,6 +181,10 @@ config UX_OLED_SCL
 
 config UX_OLED_FLIP
 	bool "OLED rotated by 180 degrees"
+	default n
+
+config UX_OLED_IREF
+	bool "OLED internal current reference (0.42\" 72x40 panels)"
 	default n
 endif
 

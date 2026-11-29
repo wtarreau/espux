@@ -646,9 +646,18 @@ static void oled_checks(void)
 	if (ux_oled_contrast(&o, 100) != UX_OK || !got_cmd(0x81, 255) || ux_oled_power(&o, 0) != UX_OK ||
 	    !got_cmd(0xae, -1) || ux_oled_contrast(&o, 101) != UX_EINVAL)
 		fails++, printf("FAIL oled contrast/power\n");
-	cfg.w = 96;
+	cfg.w = 104;           /* past column 127 at offset 32 */
 	if (ux_oled_open(&o, &cfg) != UX_EINVAL)
 		fails++, printf("FAIL oled bad size\n");
+	/* a 0.42" panel: 72x40 centred, with the internal reference */
+	cfg.w = 72, cfg.h = 40, cfg.col_ofs = 28, cfg.flip = 0, cfg.iref = 1;
+	if (ux_oled_open(&o, &cfg) != UX_OK || !got_cmd(0xa8, 39) || !got_cmd(0xad, 0x30) ||
+	    !got_cmd(0xda, 0x12))
+		fails++, printf("FAIL oled 72x40\n");
+	cfg.h = 36;
+	if (ux_oled_open(&o, &cfg) != UX_EINVAL)
+		fails++, printf("FAIL oled bad height\n");
+	cfg.h = 32, cfg.iref = 0;
 	/* no bus on Unix */
 	cfg.w = 128, cfg.col_ofs = 0, cfg.xfer = NULL;
 	if (ux_oled_open(&o, &cfg) != UX_ENOTSUP)

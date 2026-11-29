@@ -136,7 +136,7 @@ The headers, in include/:
                      UX_STACK() for task stacks
   chip drivers (drivers/, over espux's bus calls):
     espux_oled.h     SSD1306 OLED on I2C (128x32, 128x64,   ssd1306.c
-                     64x32): a 1 bpp framebuffer flushed
+                     72x40...): a 1 bpp framebuffer flushed
   Wio Terminal platform (platform/wio/, Seeed's Arduino core), the
   same calls as on ESP so that an application's code is the same:
     espux_net.h      the RTL8720DN's Wi-Fi station through  net_wio.cpp
