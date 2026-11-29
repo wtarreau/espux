@@ -21,6 +21,8 @@ Error codes
     UX_EIO       a device answered wrong or not at all on a bus (I2C
                  NACK, DHT checksum)
     UX_ENOMEM    out of memory
+    UX_ENOENT    no such partition, card or keyboard
+    UX_EINTR     stopped by the break function
 
 They are negative, and do not depend on ESP-IDF's esp_err_t, so that
 the headers also serve an application's Unix build.
@@ -77,9 +79,19 @@ the ESP32 is JTAG after a reset (the pin then reads but does not drive).
 PWM, I2C, DHT and ADC take the pin over from the others.
 
     typedef int (*ux_break_fn)(void *arg)
-        The waiting calls (ux_pulse, ux_count) take one with its
-        argument (a shell's context...), poll it every 50 ms or so, and
-        return early when it returns non-zero (^C). NULL: none.
+        (espux.h) The calls which wait (ux_pulse, ux_count, ux_pin_wait,
+        ux_btkb_pair) take one with its argument (a shell's context...),
+        poll it every 50 ms or so, and return early when it returns
+        non-zero (^C). NULL: none.
+
+    ux_err_t ux_pin_wait(const int *pins, int n, enum ux_wait cond,
+                         long ms, int *pin, ux_break_fn brk, void *arg)
+        Waits for cond on one of the n pins (1 to UX_WAIT_PINS, 8): an
+        edge (UX_W_RISE, UX_W_FALL, UX_W_ANY) or a level (UX_W_LOW,
+        UX_W_HIGH, at once if already there), by interrupt so that
+        short pulses count. *pin gets the one which fired. UX_ETIMEOUT
+        after ms (forever if < 0), UX_EINTR on a break. The pins are
+        watched as they are, inputs or outputs.
 
     ux_err_t ux_pulse(int n, int level, long ms, long *us,
                        ux_break_fn brk, void *arg)
@@ -169,6 +181,231 @@ ebasic shows it as "RAM:" (MEM tells its use), e32shell as "/ram"
 (df).
 
 
+The board and the drivers
+-------------------------
+
+The drivers below take their settings in a structure, or NULL for the
+board's, chosen in menuconfig ("espux board", idf/espux/Kconfig):
+CONFIG_UX_BOARD_ODROID_GO or _ESP32_CAM, CONFIG_UX_SD_SPI or _SDMMC,
+CONFIG_UX_LCD_ILI9341, CONFIG_UX_BUTTONS_ODROID_GO and their pins. Each
+reserves the pins it uses (ux_pin_reserve()). Open the display before
+the SD card on the same bus, whose commands it would answer otherwise.
+
+
+SPI bus: espux_spi.h (ESP-IDF only)
+-----------------------------------
+
+One bus, SPI3 on the ESP32 (VSPI, whose native pins MOSI 23, MISO 19,
+SCK 18 avoid the GPIO matrix), SPI2 on the other chips, shared by the
+display, the SD card and the application's devices.
+
+    int ux_spi_bus(const struct ux_spi_cfg *cfg)
+        Sets the bus up on cfg's mosi, miso (or -1) and sck at the first
+        call, after resetting the SPI controllers, which a previous
+        firmware may have left in use (the ODROID-GO launcher leaves
+        HSPI on DMA channel 1, which then no host can use). Returns the
+        host for spi_bus_add_device(), or UX_EBUSY when the bus is set
+        up on other pins, UX_ENOTSUP when the board has no bus (NULL).
+
+    int ux_spi_info(struct ux_spi_cfg *cfg)
+        The host if the bus is set up (UX_EBUSY otherwise), its pins in
+        *cfg if not NULL.
+
+    ux_err_t ux_spi_xfer(int cs, long hz, int mode, const void *tx,
+                         void *rx, int n)
+        n bytes (1 to 4096) exchanged with the device whose chip select
+        is cs (-1: the application drives it), at hz (1000 to 80000000)
+        in SPI mode 0 to 3; rx may be NULL. Locked.
+
+
+Display: espux_lcd.h (ESP-IDF only)
+-----------------------------------
+
+An ILI9341 320x240 (UX_LCD_W x UX_LCD_H) on the SPI bus, drawn on
+directly; the calls are locked. Colors are RGB565 in the order sent.
+
+    ux_err_t ux_lcd_open(const struct ux_lcd_cfg *cfg)
+        cs, dc, bl (backlight, -1 if none), mhz (SPI clock, 40), madctl
+        (orientation: 0x20 swaps rows and columns, 0x40 and 0x80 flip,
+        0x08 for BGR panels; 0x28 landscape, 0xe8 the ODROID-GO's).
+        Sets the bus up if needed, clears the screen, backlight off.
+        The backlight pin is not reserved: a shell may dim it with
+        ux_pwm(). UX_ENOTSUP when the board has no display (NULL).
+
+    int ux_lcd_ready(void)
+        1 once open.
+
+    ux_err_t ux_lcd_backlight(int pct)
+        0 to 100: a plain GPIO at 0 and 100, PWM in between on LEDC
+        timer and channel 0 (which ux_lcd_open() keeps from ux_pwm()),
+        the duty growing with the square of pct.
+
+    uint16_t ux_lcd_rgb(uint32_t rgb)
+        0xRRGGBB as a color to send.
+
+    ux_err_t ux_lcd_fill(int x, int y, int w, int h, uint16_t color)
+        A rectangle, clipped to the screen.
+
+    int ux_lcd_text(int x, int y, const char *s, int fh, int scale,
+                    uint16_t fg, uint16_t bg)
+        s in UTF-8 or Latin-1 with the 8x8 or 8x16 font (fh 8 or 16),
+        each pixel scale x scale (1 to 8); the characters which do not
+        fit entirely are not drawn. Returns the x after the text.
+
+    ux_err_t ux_lcd_draw_indexed(int x, int y, int w, int h,
+                                 const uint8_t *fb, int fb_w, int bpp,
+                                 const uint32_t *pal)
+        The rectangle x,y,w,h of a framebuffer of palette indexes (bpp 4
+        or 8, the high nibble on the left, fb_w pixels per row), pal
+        giving 0xRRGGBB per index: how ebasic sends its screen.
+
+    ux_err_t ux_lcd_draw(int x, int y, int w, int h, const uint16_t *px)
+        w x h pixels of colors to send, within the screen.
+
+
+Fonts: espux_font.h (plain C)
+-----------------------------
+
+    extern const uint8_t ux_font8x8[256 * 8], ux_font8x16[256 * 16]
+        The 256 characters of code page 437 (the IBM PC's: accents,
+        Greek, box drawing), one byte per row from the top, bit 7 on the
+        left, from the Linux console fonts (public domain) by
+        tools/mkfont.py.
+
+    int ux_cp437_next(const char **s)
+        The CP437 code of the character at *s, which moves past it:
+        UTF-8, or one byte of Latin-1; 0xff when CP437 has none.
+
+    unsigned ux_cp437_unicode(int c)
+        The Unicode of CP437 code c.
+
+These files have no ESP dependency: ebasic's Unix and Wio Terminal
+builds compile them too.
+
+
+Buttons: espux_buttons.h (ESP-IDF only)
+---------------------------------------
+
+    ux_err_t ux_buttons_open(void)
+        The board's buttons (CONFIG_UX_BUTTONS_ODROID_GO: the cross on
+        ADC1, GPIO34 and 35, through ux_adc_unit(), the others on
+        GPIO32, 33, 27, 39, 13, 0); UX_ENOTSUP without.
+
+    unsigned ux_buttons_read(void)
+        Bit n set while button n is down: UX_BTN_UP, _DOWN, _LEFT,
+        _RIGHT, _A, _B, _SELECT, _START, _MENU, _VOLUME. What they type
+        is the application's business (ebasic's lcdkeys).
+
+
+Bluetooth keyboard: espux_btkb.h (ESP32 with Classic Bluetooth)
+--------------------------------------------------------------
+
+UX_HAVE_BTKB is defined when the configuration has Bluetooth Classic and
+its HID host (Bluetooth on, controller "BR/EDR only", Bluedroid with
+"Classic Bluetooth", "Classic BT HID" and "HID Host"). The pairing is
+kept in NVS.
+
+    ux_err_t ux_btkb_start(const char *name, enum ux_kb_layout layout)
+        Starts Bluetooth in the background under the device name given,
+        with UX_KB_US or UX_KB_FR, and reconnects the keyboard paired.
+
+    int ux_btkb_key(void)
+        The next byte typed (<0 if none), as a terminal would send it:
+        UTF-8, VT100 arrows, editing and function keys; a held key
+        repeats.
+
+    int ux_btkb_connected(void)
+    int ux_btkb_loaded(void)
+        1 when a keyboard is connected / while Bluetooth holds its
+        memory.
+
+    ux_err_t ux_btkb_pair(ux_btkb_cb cb, void *arg, ux_break_fn brk,
+                          void *brk_arg)
+        Looks for keyboards in pairing mode (about 10 s), forgets the
+        one paired and pairs with the nearest. cb(arg, ev, info) tells
+        the application what to show: UX_BTKB_FOUND (info: its name,
+        maybe ""), UX_BTKB_TYPE (info: the digits to type on it, then
+        Enter). UX_OK when connected, UX_ENOENT if none was found,
+        UX_EIO if pairing failed, UX_ETIMEOUT if it did not connect,
+        UX_EBUSY if Bluetooth is not running, UX_EINTR on a break.
+
+    void ux_btkb_forget(void)
+        Forgets the keyboard paired.
+
+    ux_err_t ux_btkb_unload(long *freed)
+        Stops Bluetooth for good (until a reset) and frees its memory,
+        the controller's too: *freed bytes of internal RAM.
+
+
+Storage: espux_storage.h
+------------------------
+
+    ux_err_t ux_flash_mount(const char *path, const char *label,
+                            int max_files)
+        The file system of the flash partition label at path, formatted
+        if it cannot be mounted: LittleFS (directories) on ESP-IDF,
+        SPIFFS (flat names, max_files open at once) on the ESP8266.
+        UX_ENOENT without such partition (flashed without the partition
+        table), UX_EIO if it cannot be mounted.
+
+    ux_err_t ux_flash_info(const char *label, long *total, long *used)
+    int ux_flash_flat(void)
+        Its size and use in kB / 1 if it has no directories.
+
+The SD card (ESP-IDF only, UX_HAVE_SD) may be removed, inserted or
+swapped between two uses: before each use, its first sector is read
+again (at most every 250 ms) and compared with the one read at mount
+time. A card inserted since cannot return it (on SPI it is not even in
+SPI mode, and its silence reads as a valid status), another card has
+another one. What is in the slot is then mounted. The calls are locked.
+
+    ux_err_t ux_sd_init(const char *path, int max_files,
+                        const struct ux_sd_cfg *cfg)
+        The settings (bus UX_SD_ON_SPI with cs and other_cs, a device's
+        chip select to keep high or -1; or UX_SD_ON_SDMMC with width and
+        the pins, fixed on the ESP32), the mount point, the files open at
+        once. Nothing is mounted yet. UX_ENOTSUP without card slot.
+
+    ux_err_t ux_sd_check(void)
+        UX_OK if a card is mounted and the same, after mounting the one
+        in the slot if needed; UX_ENOENT without card (or not FAT).
+
+    void ux_sd_error(int err)
+        After a file call failed with errno err: EIO or ENODEV unmount
+        the card, mounted again at the next check.
+
+    ux_err_t ux_sd_unmount(void)
+        Before a removal (files closed); UX_ENOENT if none was mounted.
+
+    ux_err_t ux_sd_info(struct ux_sd_info *i)
+    ux_err_t ux_sd_df(long *total, long *used)
+        Its name, type ("SDSC", "SDHC/SDXC", "MMC") and size in MB / the
+        size and use of its file system in kB.
+
+
+Console: espux_console.h
+------------------------
+
+    ux_err_t ux_console_open(enum ux_console con, long baud, int rx_buf)
+        UX_CON_UART: UART0 at baud, 8N1, with rx_buf bytes of input
+        buffer (pasted text); UX_CON_USB: the USB Serial/JTAG port
+        (UX_ENOTSUP without). A driver the application installed is
+        kept with its settings.
+
+    int ux_console_getc(int ms)
+        The next byte, waiting ms at most (forever if < 0), else
+        UX_ETIMEOUT.
+
+    int ux_console_write(const void *buf, int len)
+        The bytes as they are (no CR added). On USB without a host
+        reading, dropped after a short wait.
+
+    long ux_console_speed(void)
+    ux_err_t ux_console_set_speed(long baud)
+        The UART's speed (rounded to 10) / changed once the output is
+        sent; UX_ENOTSUP on USB.
+
+
 Using it from an application
 ----------------------------
 
@@ -177,10 +414,16 @@ The project's CMakeLists.txt, before project():
     set(ESPUX_PATH ${CMAKE_CURRENT_LIST_DIR}/../../../espux CACHE PATH "")
     list(APPEND EXTRA_COMPONENT_DIRS ${ESPUX_PATH}/idf)
 
-and "espux" in the REQUIRES of the component using it. At startup:
+and "espux" in the REQUIRES of the component using it. The component
+requires joltwallet/littlefs from the component registry (on ESP-IDF),
+which the application then needs not list. At startup, with the board's
+devices of menuconfig:
 
     ux_hw_init();
-    ux_pin_reserve(BIT64(LCD_DC) | BIT64(SD_CS) | ...);
+    ux_lcd_open(NULL);                /* before the SD card */
+    ux_flash_mount("/f", "storage", 8);
+    ux_sd_init("/sd", 5, NULL);
+    ux_pin_reserve(BIT64(U0TXD_GPIO_NUM) | ...);   /* the application's */
 
 then, e.g. for a command "dht pin":
 

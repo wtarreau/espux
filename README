@@ -35,6 +35,10 @@ Principles
     card, console pins) is refused to the calls, so that a user typing
     on a shell or in BASIC cannot crash the board.
 
+  - Thread-safe where the applications need it: the hardware calls, the
+    display, the SPI transfers and the SD card are locked, since a shell
+    runs several jobs and telnet sessions at once.
+
 
 Using it
 --------
@@ -48,25 +52,54 @@ in the project's CMakeLists.txt, before project():
 then "espux" in the REQUIRES of the components which use it.
 
 
+The board
+---------
+
+"idf.py menuconfig" shows a menu "espux board": the board (generic,
+ESP32-CAM, ODROID-GO), its SD card, display, SPI bus and buttons. The
+drivers open these devices when the application passes NULL as their
+settings; an application with devices of its own passes its settings
+and leaves the menu alone. Each driver reserves the pins it uses, so
+that the hardware calls refuse them.
+
+
 Contents
 --------
 
-    include/espux.h      platform detection and error codes
-    include/espux_hw.h   hardware: GPIO modes, pulses and edge counting,
-                         DHT11/22 sensors, ADC in millivolts, PWM and I2C
-                         (not on ESP8266)
-    src/hw_esp.c         its implementation for ESP-IDF and the ESP8266
-    include/espux_ramfs.h  a RAM disk (ESP-IDF), a VFS of flat files in
-    src/ramfs_esp.c        PSRAM: "RAM:" in ebasic, /ram in e32shell
-    idf/espux/           the ESP-IDF / ESP8266_RTOS_SDK component
-    doc/API.txt          the calls, their errors, and how an application
-                         uses them
+    include/espux.h          platform detection, error codes, the break
+                             function of the calls which wait
+    include/espux_hw.h       GPIO modes, waiting for pins, pulses and edge
+    src/hw_esp.c             counting, DHT11/22 sensors, ADC in millivolts,
+                             PWM and I2C (not on ESP8266)
+    include/espux_spi.h      the SPI bus shared by the devices, and
+    src/spi_esp.c            transfers with the application's ones
+    include/espux_lcd.h      ILI9341 320x240 display: rectangles, text,
+    src/lcd_ili9341.c        framebuffers of palette indexes, backlight
+    include/espux_font.h     CP437 fonts 8x8 and 8x16, UTF-8 and Latin-1
+    src/font8x8.c            to CP437 (plain C, for Unix builds too);
+    src/font8x16.c           tools/mkfont.py makes the fonts from the
+    src/cp437.c              Linux console's
+    include/espux_buttons.h  the board's buttons (the ODROID-GO's) as a
+    src/buttons_esp.c        bit mask
+    include/espux_btkb.h     a Bluetooth Classic keyboard (ESP32): pairing,
+    src/btkb_esp.c           US and French layouts, VT100 keys
+    include/espux_storage.h  the flash's file system (LittleFS, SPIFFS on
+    src/storage_esp.c        ESP8266) and the SD card, removable
+    include/espux_ramfs.h    a RAM disk (ESP-IDF), a VFS of flat files in
+    src/ramfs_esp.c          PSRAM: "RAM:" in ebasic, /ram in e32shell
+    include/espux_console.h  the console on UART0 or USB Serial/JTAG
+    src/console_esp.c
+    idf/espux/               the ESP-IDF / ESP8266_RTOS_SDK component and
+                             its Kconfig (the "espux board" menu)
+    doc/API.txt              the calls, their errors, and how an
+                             application uses them
 
-Users: ebasic and e32shell, in their "espux" branches for now.
+Users: ebasic and e32shell, in their "espux" branches for now. Both
+have no drivers left: their ESP ports are their user interface over
+espux (commands, statements, messages).
 
-Planned: the board presets (Kconfig), the storage (flash and SD card
-mounts), the ILI9341 display and the buttons, the console
-(UART, USB Serial/JTAG, Bluetooth keyboard), Wi-Fi and the time.
+Planned: Wi-Fi and the time, which both applications still set up on
+their own; a Unix build of the portable parts (fonts) as a library.
 
 
 License
