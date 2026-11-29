@@ -109,6 +109,8 @@ The headers, in include/:
     espux_png.h      a framebuffer of palette indexes as    png.c
                      PNG (and to a file descriptor on Unix:
                      platform/unix/png_fd.c)
+  Unix platform (platform/unix/), besides png_fd.c:
+    espux_sys.h      only the strings kept, in a file        kv_unix.c
   ESP platform (platform/esp/):
     espux_hw.h       GPIO modes, waiting for pins, pulses   hw_esp.c
                      and edge counting, DHT11/22, ADC in

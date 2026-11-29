@@ -209,7 +209,9 @@ ESP-IDF, ESP8266_RTOS_SDK (platform/esp/sys_esp.c) and the Wio Terminal
     ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
         Strings kept across restarts: NVS on ESP (after ux_nvs_init()),
         the hidden file /.espux_kv of the flash on the Wio (after
-        ux_flash_mount()). UX_ENOENT, UX_E2BIG, UX_EIO.
+        ux_flash_mount()), on Unix the file $ESPUX_KV or .espux_kv in
+        the current directory (these four only, from espux_sys.h).
+        UX_ENOENT, UX_E2BIG, UX_EIO.
     ux_err_t ux_kv_del(const char *ns, const char *key)
         The key removed, or all of ns if key is NULL. UX_ENOENT if there
         was nothing, UX_EIO.

@@ -15,6 +15,8 @@
 #include "espux_seg7.h"
 #include "espux_debounce.h"
 #include "espux_oled.h"
+#include "espux_sys.h"
+#include <stdlib.h>
 
 static int fails;
 
@@ -394,6 +396,39 @@ static void deb_run(const char *what, const char *levels, int repeat_ms, const c
 	check(what, got, n, want);
 }
 
+/* the key/value store of the Unix platform, in a file of the test */
+static int kv_count(void *arg, const char *key)
+{
+	(void)key;
+	++*(int *)arg;
+	return 0;
+}
+
+static void kv_checks(void)
+{
+	char b[16];
+	int n = 0;
+
+	setenv("ESPUX_KV", "/tmp/espux-kv-test", 1);
+	unlink("/tmp/espux-kv-test");
+	check("kv unset", b, ux_kv_get("a", "k", b, sizeof(b)) == UX_ENOENT ? -1 : 0, NULL);
+	ux_kv_set("a", "k", "one");
+	ux_kv_set("a", "kk", "two words");
+	ux_kv_set("ab", "k", "other");
+	ux_kv_set("a", "k", "1");
+	check("kv get", b, ux_kv_get("a", "k", b, sizeof(b)) == UX_OK ? (int)strlen(b) : -1, "1");
+	check("kv kk", b, ux_kv_get("a", "kk", b, sizeof(b)) == UX_OK ? (int)strlen(b) : -1, "two words");
+	check("kv 2big", b, ux_kv_get("a", "kk", b, 4) == UX_E2BIG ? -1 : 0, NULL);
+	check("kv ns", b, ux_kv_get("ab", "k", b, sizeof(b)) == UX_OK ? (int)strlen(b) : -1, "other");
+	ux_kv_list("a", kv_count, &n);
+	check("kv list", "", n == 2 ? 0 : -1, "");
+	check("kv del", "", ux_kv_del("a", "k") == UX_OK && ux_kv_del("a", "k") == UX_ENOENT ? 0 : -1, "");
+	check("kv del ns", "", ux_kv_del("a", NULL) == UX_OK &&
+	      ux_kv_get("a", "kk", b, sizeof(b)) == UX_ENOENT &&
+	      ux_kv_get("ab", "k", b, sizeof(b)) == UX_OK ? 0 : -1, "");
+	unlink("/tmp/espux-kv-test");
+}
+
 static void deb_checks(void)
 {
 	char l[400];
@@ -716,6 +751,7 @@ int main(int argc, char **argv)
 	gfx1_checks();
 	seg7_checks();
 	deb_checks();
+	kv_checks();
 	oled_checks();
 	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
 	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");

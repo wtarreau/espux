@@ -63,9 +63,21 @@ ux_err_t ux_deep_sleep(long secs, int pin, int level);
  */
 int ux_mem_ok(unsigned long addr, int len, int width, int write);
 
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ESP_PLATFORM || UX_WIO */
+
+/* also on Unix (platform/unix/kv_unix.c) */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* strings kept across restarts, by namespace and key (15 characters at
  * most each): NVS on ESP (ux_nvs_init() first), a file in the flash's
- * file system on the Wio (ux_flash_mount() first). UX_ENOENT if not set,
+ * file system on the Wio (ux_flash_mount() first), the file $ESPUX_KV
+ * or ./.espux_kv on Unix. UX_ENOENT if not set,
  * UX_E2BIG if the buffer is too small, UX_EIO when it cannot be saved.
  */
 ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size);
@@ -85,5 +97,4 @@ int ux_kv_list(const char *ns, int (*cb)(void *arg, const char *key), void *arg)
 }
 #endif
 
-#endif
 #endif
