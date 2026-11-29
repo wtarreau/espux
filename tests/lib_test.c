@@ -9,6 +9,7 @@
 #include "espux_png.h"
 #include "espux_cp437.h"
 #include "espux_gfx.h"
+#include "espux_http.h"
 
 static int fails;
 
@@ -49,6 +50,70 @@ static int jget(const char *d, const char *path, char *o, int max, enum ux_chars
 		j.n = strlen(d);
 	}
 	return ux_json_get(&j, path, o, max);
+}
+
+/* the HTTP server over memory: a request in, the answer out, one file */
+static const char *hreq;
+static char hout[2048];
+static int hpos, hlen;
+
+static int h_recv(void *a, int s, void *buf, int len, int ms)
+{
+	(void)a, (void)s, (void)ms;
+	if (!hreq[hpos])
+		return 0;
+	*(char *)buf = hreq[hpos++];
+	return 1;
+}
+
+static int h_send(void *a, int s, const void *buf, int len)
+{
+	(void)a, (void)s;
+	memcpy(hout + hlen, buf, len);
+	hlen += len;
+	hout[hlen] = 0;
+	return len;
+}
+
+static int h_fpos;
+
+static void *h_open(void *a, const char *path, long *size)
+{
+	(void)a;
+	if (strcmp(path, "/www/pic.png") && strcmp(path, "/www/d/index.html"))
+		return NULL;
+	*size = 5;
+	h_fpos = 0;
+	return (void *)1;
+}
+
+static int h_read(void *a, void *f, void *buf, int len)
+{
+	(void)a, (void)f;
+	if (h_fpos)
+		return 0;
+	memcpy(buf, "hello", 5);
+	h_fpos = 5;
+	return 5;
+}
+
+static void h_close(void *a, void *f)
+{
+	(void)a, (void)f;
+}
+
+static void httpd_check(const char *rq, int want, const char *in_out)
+{
+	struct ux_httpd h = { h_recv, h_send, h_open, h_read, h_close, NULL, "/www/" };
+	char path[64];
+	int st;
+
+	hreq = rq, hpos = 0, hlen = 0, hout[0] = 0;
+	st = ux_httpd_serve(&h, 0, path, sizeof(path));
+	if (st != want || !strstr(hout, in_out)) {
+		printf("FAIL httpd '%s': %d, '%s'\n", rq, st, hout);
+		fails++;
+	}
 }
 
 int main(int argc, char **argv)
@@ -144,6 +209,17 @@ int main(int argc, char **argv)
 		}
 		(void)fl;
 	}
+	httpd_check("GET /pic.png?t=1 HTTP/1.1\r\nHost: x\r\n\r\n", 200, "Content-Type: image/png\r\nContent-Length: 5\r\n\r\nhello");
+	httpd_check("GET /p%69c.png HTTP/1.0\r\n\r\n", 200, "\r\n\r\nhello");
+	httpd_check("HEAD /pic.png HTTP/1.0\r\n\r\n", 200, "Content-Length: 5\r\n\r\n");
+	httpd_check("GET /d HTTP/1.0\r\n\r\n", 200, "text/html");
+	httpd_check("GET /none HTTP/1.0\r\n\r\n", 404, "404 Not Found");
+	httpd_check("GET /d/../pic.png HTTP/1.0\r\n\r\n", 404, "Not found");
+	httpd_check("POST /pic.png HTTP/1.0\r\n\r\n", 405, "405");
+	httpd_check("GET /pic.png\r\n", 200, "hello");
+	httpd_check("", -1, "");
+	if (strstr(hout, "hello") || 0)
+		fails++;
 	printf(fails ? "%d FAILED\n" : "all OK\n", fails);
 	return !!fails;
 }

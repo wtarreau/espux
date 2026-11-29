@@ -386,6 +386,24 @@ asked for is kept.
         surrogate pairs beyond 0xffff). The length, or UX_E2BIG.
 
 
+HTTP server: espux_http.h
+-------------------------
+
+    int ux_httpd_serve(const struct ux_httpd *h, int s, char *req,
+                       int size)
+        Serves the request on connection s (the application accepted it
+        and closes it after): GET and HEAD of the files under h->root,
+        "/" or a directory giving its index.html. The path is URL-
+        decoded, its query dropped, ".." refused; the answer is HTTP/1.0
+        with Content-Type from the extension, Content-Length and no
+        caching. The application gives in *h its sockets (recv(arg, s,
+        buf, len, ms): bytes, 0 when closed, < 0 on error or timeout;
+        send()) and files (open(arg, path, &size): a handle, NULL if
+        missing or a directory; read(), close()). Returns the status
+        sent (200, 400, 404, 405, 414) or < 0 if the connection failed;
+        the path asked for goes to req. e32shell's "httpd" runs it.
+
+
 PNG: espux_png.h
 ----------------
 
