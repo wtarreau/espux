@@ -409,6 +409,40 @@ the CP437 characters of the 8x8 or 8x16 font.
         ESC[?25l asked for none.
 
 
+HTTP client: espux_http.h
+-------------------------
+
+Plain http://, HTTP/1.0 in close mode, over the application's sockets,
+given as callbacks in struct ux_http: connect(arg, host, port) (a
+socket, < 0 if none), recv(arg, s, buf, len, ms) (bytes, 0 when closed,
+UX_ETIMEOUT, < 0 on errors), send(), close(), and brk(arg), polled every
+100 ms while waiting (^C). agent is the User-Agent, idle_ms the longest
+wait for data (10 s by default). ebasic's HTTP statements and
+e32shell's "http" use it.
+
+    void ux_http_init(struct ux_http *h)
+        Not connected; the application fills the callbacks after.
+    ux_err_t ux_http_request(struct ux_http *h, const char *method,
+            const char *url, const char *type, long blen,
+            const char *const *hdrs, int nhdrs)
+        Connects to "http://host[:port][/path][?query]" and sends the
+        request: Host, User-Agent, Content-Type (type, may be NULL),
+        Content-Length (blen if >= 0: the body follows), the nhdrs
+        lines of hdrs. UX_EINVAL (bad URL), UX_ENOTSUP (https://),
+        UX_E2BIG (over 640 bytes), UX_ENOENT (no connection), UX_EIO.
+    ux_err_t ux_http_send(struct ux_http *h, const void *buf, int n)
+        The body: UX_EIO if the connection was lost.
+    ux_err_t ux_http_reply(struct ux_http *h)
+        The status line and the headers into h->status, h->reason and
+        h->clen (Content-Length, -1 if none), whatever the status:
+        UX_EIO (not HTTP, or closed), UX_ETIMEOUT, UX_EINTR.
+    int ux_http_read(struct ux_http *h, void *buf, int n)
+        Up to n bytes of the body; 0 at its end (Content-Length
+        reached, or closed without one); UX_EIO when closed before the
+        Content-Length, UX_ETIMEOUT, UX_EINTR.
+    void ux_http_close(struct ux_http *h)
+
+
 HTTP server: espux_http.h
 -------------------------
 

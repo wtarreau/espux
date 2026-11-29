@@ -105,6 +105,126 @@ static void h_close(void *a, void *f)
 
 static const char *hroot = "/www/";
 
+/* the client over memory: the server's answer in, the request out */
+static const char *creply;
+static int cpos, cconn;
+static char creq[1024];
+static int creqlen;
+
+static int c_connect(void *a, const char *host, int port)
+{
+	(void)a;
+	cconn = port;
+	return strcmp(host, "nowhere") ? 3 : -1;
+}
+
+static int c_recv(void *a, int s, void *buf, int len, int ms)
+{
+	(void)a, (void)s, (void)ms;
+	if (!creply[cpos])
+		return 0;
+	if (creply[cpos] == '~') {      /* a pause: a timeout */
+		cpos++;
+		return UX_ETIMEOUT;
+	}
+	*(char *)buf = creply[cpos++];
+	(void)len;
+	return 1;
+}
+
+static int c_send(void *a, int s, const void *buf, int len)
+{
+	(void)a, (void)s;
+	memcpy(creq + creqlen, buf, len);
+	creqlen += len;
+	creq[creqlen] = 0;
+	return len;
+}
+
+static void c_close(void *a, int s)
+{
+	(void)a, (void)s;
+}
+
+/* the body read in pieces: its length, or the error which ended it */
+static int read_all(struct ux_http *h, char *buf, int size)
+{
+	int n = 0, r;
+
+	while ((r = ux_http_read(h, buf + n, size - n)) > 0)
+		n += r;
+	return r < 0 ? r : n;
+}
+
+static void http_client_checks(void)
+{
+	static const char *const hdr[] = { "X-A: 1" };
+	struct ux_http h;
+	char body[64];
+	int n, r;
+
+#define HC_INIT() (ux_http_init(&h), h.connect = c_connect, h.recv = c_recv, h.send = c_send, \
+	h.close = c_close, h.agent = "t/1", creqlen = 0, cpos = 0)
+	HC_INIT();
+	creply = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloEXTRA";
+	r = ux_http_request(&h, "GET", "http://ex.org:8080?q=1", NULL, -1, hdr, 1);
+	if (r || cconn != 8080 || strcmp(creq, "GET /?q=1 HTTP/1.0\r\nHost: ex.org:8080\r\n"
+	    "User-Agent: t/1\r\nConnection: close\r\nX-A: 1\r\n\r\n")) {
+		printf("FAIL http request: %d '%s'\n", r, creq);
+		fails++;
+	}
+	r = ux_http_reply(&h);
+	n = read_all(&h, body, sizeof(body));
+	if (r || h.status != 200 || h.clen != 5 || strcmp(h.reason, "OK") || n != 5 ||
+	    memcmp(body, "hello", 5)) {
+		printf("FAIL http reply: %d %d %ld '%s' %d\n", r, h.status, h.clen, h.reason, n);
+		fails++;
+	}
+	ux_http_close(&h);
+	HC_INIT();
+	creply = "HTTP/1.0 404 Not Found\r\n\r\ngone";
+	r = ux_http_request(&h, "POST", "http://ex.org/a/b", "text/plain", 3, NULL, 0);
+	r |= ux_http_send(&h, "abc", 3);
+	if (r || !strstr(creq, "POST /a/b HTTP/1.0\r\nHost: ex.org\r\n") ||
+	    !strstr(creq, "Content-Type: text/plain\r\nContent-Length: 3\r\n\r\nabc")) {
+		printf("FAIL http post: '%s'\n", creq);
+		fails++;
+	}
+	r = ux_http_reply(&h);
+	n = read_all(&h, body, sizeof(body));
+	if (r || h.status != 404 || strcmp(h.reason, "Not Found") || h.clen != -1 || n != 4) {
+		printf("FAIL http 404: %d %d '%s' %d\n", r, h.status, h.reason, n);
+		fails++;
+	}
+	HC_INIT();
+	creply = "HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nshort";
+	ux_http_request(&h, "GET", "http://ex.org/", NULL, -1, NULL, 0);
+	ux_http_reply(&h);
+	r = read_all(&h, body, sizeof(body));
+	n = h.got;
+	if (n != 5 || r != UX_EIO) {
+		printf("FAIL http truncated: %d %d\n", n, r);
+		fails++;
+	}
+	HC_INIT();
+	h.idle_ms = 1;
+	creply = "HTTP/1.0 200 OK\r~~~~\n";
+	ux_http_request(&h, "GET", "http://ex.org/", NULL, -1, NULL, 0);
+	r = ux_http_reply(&h);
+	if (r != UX_ETIMEOUT) {
+		printf("FAIL http timeout: %d\n", r);
+		fails++;
+	}
+	HC_INIT();
+	if (ux_http_request(&h, "GET", "https://ex.org/", NULL, -1, NULL, 0) != UX_ENOTSUP ||
+	    ux_http_request(&h, "GET", "ftp://ex.org/", NULL, -1, NULL, 0) != UX_EINVAL ||
+	    ux_http_request(&h, "GET", "http://ex.org:0/", NULL, -1, NULL, 0) != UX_EINVAL ||
+	    ux_http_request(&h, "GET", "http://nowhere/", NULL, -1, NULL, 0) != UX_ENOENT) {
+		printf("FAIL http errors\n");
+		fails++;
+	}
+}
+
 static void httpd_check(const char *rq, int want, const char *in_out)
 {
 	struct ux_httpd h = { h_recv, h_send, h_open, h_read, h_close, NULL, hroot };
@@ -221,6 +341,7 @@ int main(int argc, char **argv)
 	httpd_check("POST /pic.png HTTP/1.0\r\n\r\n", 405, "405");
 	httpd_check("GET /pic.png\r\n", 200, "hello");
 	httpd_check("", -1, "");
+	http_client_checks();
 	hroot = "";
 	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
 	httpd_check("GET / HTTP/1.0\r\n\r\n", 200, "text/html");

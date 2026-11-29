@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * espux - HTTP (lib: plain C, no platform needed): a small file server,
- * one connection at a time, over the application's sockets and files.
+ * espux - HTTP (lib: plain C, no platform needed): a client and a small
+ * file server, one connection at a time, over the application's sockets
+ * and files. Plain http:// only, HTTP/1.0 in close mode.
  */
 #ifndef ESPUX_HTTP_H
 #define ESPUX_HTTP_H
@@ -36,5 +37,64 @@ struct ux_httpd {
  * failed; the path asked for goes to req (size bytes, may be NULL).
  */
 int ux_httpd_serve(const struct ux_httpd *h, int s, char *req, int size);
+
+/* ---- client ---- */
+
+struct ux_http {
+	/* the application's: a connection to host:port (>= 0, < 0 if it
+	 * failed), bytes received within ms (0 when closed, UX_ETIMEOUT, <
+	 * 0 on errors), bytes sent (< 0 on errors), closing; brk (may be
+	 * NULL) is polled while waiting, a non-zero return stopping
+	 */
+	int (*connect)(void *arg, const char *host, int port);
+	int (*recv)(void *arg, int s, void *buf, int len, int ms);
+	int (*send)(void *arg, int s, const void *buf, int len);
+	void (*close)(void *arg, int s);
+	ux_break_fn brk;
+	void *arg;
+	const char *agent;      /* User-Agent, may be NULL */
+	int idle_ms;            /* without data at most (0: 10 s) */
+	/* the answer: */
+	int status;             /* 200..., 0 before the reply */
+	long clen;              /* Content-Length, -1 if none */
+	char reason[40];        /* "Not Found"... */
+	/* private */
+	int s, rpos, rlen;
+	long got;
+	unsigned char rb[256];
+};
+
+/* h set up (callbacks, arg, agent, idle_ms filled by the application
+ * afterwards), not connected
+ */
+void ux_http_init(struct ux_http *h);
+
+/* connects to the server of "http://host[:port][/path][?query]" and
+ * sends the request: method, Host, User-Agent, Content-Type (type, may
+ * be NULL), Content-Length (blen, if >= 0, the body to follow with
+ * ux_http_send()), then the nhdrs lines of hdrs ("Name: value"). Errors:
+ * UX_EINVAL (bad URL), UX_ENOTSUP (https://), UX_E2BIG (request too
+ * long, over 640 bytes), UX_ENOENT (no connection), UX_EIO (lost).
+ */
+ux_err_t ux_http_request(struct ux_http *h, const char *method, const char *url,
+                         const char *type, long blen, const char *const *hdrs, int nhdrs);
+
+/* n bytes of the request's body: UX_EIO if the connection was lost */
+ux_err_t ux_http_send(struct ux_http *h, const void *buf, int n);
+
+/* the status line and the headers, into status, reason and clen,
+ * whatever the status: UX_EIO (not HTTP, or closed), UX_ETIMEOUT,
+ * UX_EINTR (brk)
+ */
+ux_err_t ux_http_reply(struct ux_http *h);
+
+/* up to n bytes of the body: their number, 0 at its end (Content-Length
+ * reached, or closed without one), UX_EIO (closed before the
+ * Content-Length), UX_ETIMEOUT, UX_EINTR
+ */
+int ux_http_read(struct ux_http *h, void *buf, int n);
+
+/* the connection closed (also safe when not connected) */
+void ux_http_close(struct ux_http *h);
 
 #endif

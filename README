@@ -88,7 +88,8 @@ The headers, in include/:
     espux_gfx.h      drawing in a framebuffer: lines,       gfx_fb.c
                      boxes, circles, painting, scaled text,
                      the changed area flushed
-    espux_http.h     a small HTTP file server               httpd.c
+    espux_http.h     an HTTP client, and a small file       http.c
+                     server                                 httpd.c
     espux_vt.h       a VT100 text terminal in a framebuffer vt.c
     espux_png.h      a framebuffer of palette indexes as    png.c
                      PNG (and to a file descriptor on Unix:
@@ -122,7 +123,6 @@ Users: ebasic and e32shell, in their "espux" branches for now. Both
 have no drivers left: their ESP ports are their user interface over
 espux (commands, statements, messages).
 
-Planned: the HTTP client of both applications.
 
 
 License
