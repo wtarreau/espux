@@ -12,8 +12,11 @@
 
 #include "espux_gfx.h"
 
+#ifndef UX_I2C_XFER_FN
+#define UX_I2C_XFER_FN
 /* an I2C transfer as ux_i2c_xfer() (espux_hw.h) does it */
 typedef ux_err_t (*ux_i2c_xfer_fn)(int addr, const void *w, int wn, void *r, int rn);
+#endif
 
 struct ux_oled_cfg {
 	int addr;               /* 7-bit address, 0 for 0x3c */

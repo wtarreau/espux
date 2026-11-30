@@ -17,6 +17,7 @@
 #include "espux_icmp.h"
 #include "espux_mqtt.h"
 #include "espux_oled.h"
+#include "espux_rtc.h"
 #include "espux_sys.h"
 #include <stdlib.h>
 
@@ -849,6 +850,68 @@ static void oled_checks(void)
 		fails++, printf("FAIL oled no bus\n");
 }
 
+/* a DS1307/DS3231 on a mock bus: its registers, a pointer set by writes */
+static uint8_t rreg[64];
+static int rptr;
+
+static ux_err_t rtc_xfer(int addr, const void *w, int wn, void *r, int rn)
+{
+	const uint8_t *b = w;
+	int i;
+
+	if (addr != 0x68)
+		return UX_EIO;
+	if (wn) {
+		rptr = b[0];
+		for (i = 1; i < wn; i++)
+			rreg[(rptr + i - 1) & 63] = b[i];
+	}
+	for (i = 0; i < rn; i++)
+		((uint8_t *)r)[i] = rreg[(rptr + i) & 63];
+	return UX_OK;
+}
+
+static ux_err_t rtc_none(int addr, const void *w, int wn, void *r, int rn)
+{
+	(void)addr, (void)w, (void)wn, (void)r, (void)rn;
+	return UX_EIO;
+}
+
+static void test_rtc(void)
+{
+	long long t = 0;
+	/* 2026-11-30 23:59:58 UTC, a Monday */
+	const long long t0 = 1796083198LL;
+	static const uint8_t power_on[7] = { 0x80, 0, 0, 1, 1, 1, 0 };
+
+	if (ux_rtc_write(rtc_xfer, t0) || rreg[0] != 0x58 || rreg[1] != 0x59 || rreg[2] != 0x23 ||
+	    rreg[3] != 2 || rreg[4] != 0x30 || rreg[5] != 0x11 || rreg[6] != 0x26)
+		fails++, printf("FAIL rtc write %02x %02x %02x %d %02x %02x %02x\n", rreg[0], rreg[1],
+		                rreg[2], rreg[3], rreg[4], rreg[5], rreg[6]);
+	if (ux_rtc_read(rtc_xfer, &t) || t != t0)
+		fails++, printf("FAIL rtc read %lld\n", t);
+	/* 12-hour mode: 11:59:58 PM */
+	rreg[2] = 0x40 | 0x20 | 0x11;
+	if (ux_rtc_read(rtc_xfer, &t) || t != t0)
+		fails++, printf("FAIL rtc 12h %lld\n", t);
+	rreg[2] = 0x40 | 0x12;          /* 12:59:58 AM */
+	if (ux_rtc_read(rtc_xfer, &t) || t != t0 - 23 * 3600)
+		fails++, printf("FAIL rtc 12am %lld\n", t);
+	/* a leap day, then the chips' state at power on: not set */
+	if (ux_rtc_write(rtc_xfer, 1709208000LL) || rreg[4] != 0x29 || rreg[5] != 0x02 ||
+	    ux_rtc_read(rtc_xfer, &t) || t != 1709208000LL)
+		fails++, printf("FAIL rtc leap day\n");
+	memcpy(rreg, power_on, 7);
+	if (ux_rtc_read(rtc_xfer, &t) != UX_ENOENT)
+		fails++, printf("FAIL rtc halted\n");
+	rreg[0] = 0;
+	if (ux_rtc_read(rtc_xfer, &t) != UX_ENOENT)
+		fails++, printf("FAIL rtc 2000\n");
+	if (ux_rtc_write(rtc_xfer, 946684799LL) != UX_EINVAL || ux_rtc_write(rtc_xfer, 4102444800LL) != UX_EINVAL ||
+	    ux_rtc_read(rtc_none, &t) != UX_EIO)
+		fails++, printf("FAIL rtc errors\n");
+}
+
 int main(int argc, char **argv)
 {
 	static const char *d = "{ \"a\": {\"b\": [1, \"x\\\"y\", {\"c\": true}]}, \"s\": \"\\u00e9t\\u00e9 \\ud83d\\ude00\","
@@ -999,6 +1062,7 @@ int main(int argc, char **argv)
 	httpd_check("GET /e HTTP/1.0\r\n\r\n", 500, "HTTP/1.0 500 Internal Server Error\r\n");
 	httpd_check("HEAD /t HTTP/1.0\r\n\r\n", 200, "Content-Length: 17\r\n\r\n");
 	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
+	test_rtc();
 	printf(fails ? "%d FAILED\n" : "all OK\n", fails);
 	return !!fails;
 }

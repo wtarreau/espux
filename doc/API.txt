@@ -206,6 +206,22 @@ Wi-Fi: keep them to a few dozen bytes):
         repeated start, 200 ms at most. UX_EIO when the device does not
         acknowledge.
 
+A real-time clock on that bus (espux_rtc.h, drivers/rtc_ds.c, a chip
+driver over the bus call, also built and tested on Unix): DS1307,
+DS3231 or DS3232 at 0x68, whose battery keeps the time while the board
+is off. xfer is NULL for ux_i2c_xfer(), or the application's own.
+
+    ux_err_t ux_rtc_read(ux_i2c_xfer_fn xfer, long long *t)
+        Its time, UTC seconds since 1970 as time() counts them, for
+        settimeofday() at startup. UX_ENOENT if it was never set or
+        lost it (clock halted, or before 2024: the chips start at
+        2000-01-01 after a power loss without battery); a time left in
+        12-hour mode is read too.
+
+    ux_err_t ux_rtc_write(ux_i2c_xfer_fn xfer, long long t)
+        Sets it, in 24-hour mode, starting it if halted; 2000 to 2099
+        only (UX_EINVAL). Typically once SNTP set the clock.
+
 
 System: espux_sys.h, espux_rtos.h
 ---------------------------------
