@@ -252,6 +252,9 @@ sys_rp2040.cpp).
     int ux_mem_ok(unsigned long addr, int len, int width, int write)
         1 if the bytes may be accessed with that width without crashing:
         RAM, mapped flash (read only), registers with 32-bit accesses.
+    int ux_clock_valid(long long t), UX_CLOCK_SET
+        1 if t (seconds since 1970, UTC) is from 2024 on: the clock of a
+        board starts at 1970, so an earlier time means it was never set.
     ux_err_t ux_kv_get(const char *ns, const char *key, char *buf, int size)
     ux_err_t ux_kv_set(const char *ns, const char *key, const char *val)
         Strings kept across restarts: NVS on ESP (after ux_nvs_init()),

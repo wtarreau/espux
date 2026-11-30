@@ -13,10 +13,10 @@
 #include <sys/time.h>
 #include <string.h>
 #include "espux_net.h"
+#include "espux_sys.h"
 
 #define NTP_EVERY_MS (3600UL * 1000)    /* asked again after an hour */
 #define NTP_WAIT_MS  1500               /* for an answer */
-#define CLOCK_SET    1704067200L        /* 2024-01-01: the clock was set */
 
 static int started;                     /* the station */
 static int rejoin;                      /* joined again after a loss */
@@ -213,7 +213,7 @@ int ux_time_set(void)
 
 	ntp_due();
 	gettimeofday(&tv, NULL);
-	return tv.tv_sec > CLOCK_SET;
+	return ux_clock_valid(tv.tv_sec);
 }
 
 ux_err_t ux_time_wait(long ms, ux_break_fn brk, void *arg)

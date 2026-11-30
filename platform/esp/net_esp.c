@@ -18,6 +18,7 @@
 #include "esp_wifi.h"
 #include "nvs_flash.h"
 #include "espux_net.h"
+#include "espux_sys.h"
 #if UX_ESP_IDF
 #include "esp_netif.h"
 #include "esp_sntp.h"
@@ -532,11 +533,9 @@ const char *ux_ntp_server(void)
 #endif
 }
 
-#define CLOCK_SET 1704067200LL          /* 2024-01-01 */
-
 int ux_time_set(void)
 {
-	return (long long)time(NULL) >= CLOCK_SET;
+	return ux_clock_valid(time(NULL));
 }
 
 ux_err_t ux_time_wait(long ms, ux_break_fn brk, void *arg)

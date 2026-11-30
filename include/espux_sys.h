@@ -63,6 +63,16 @@ ux_err_t ux_deep_sleep(long secs, int pin, int level);
  */
 int ux_mem_ok(unsigned long addr, int len, int width, int write);
 
+/* the wall clock starts at 1970 on a board: a time (seconds since 1970,
+ * UTC) from 2024 on means that something set it (NTP, an RTC, a user)
+ */
+#define UX_CLOCK_SET 1704067200LL       /* 2024-01-01 00:00 UTC */
+
+static inline int ux_clock_valid(long long t)
+{
+	return t >= UX_CLOCK_SET;
+}
+
 #ifdef __cplusplus
 }
 #endif
