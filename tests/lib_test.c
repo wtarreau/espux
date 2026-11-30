@@ -18,6 +18,7 @@
 #include "espux_mqtt.h"
 #include "espux_oled.h"
 #include "espux_rtc.h"
+#include "espux_hd44780.h"
 #include "espux_sys.h"
 #include <stdlib.h>
 
@@ -877,6 +878,103 @@ static ux_err_t rtc_none(int addr, const void *w, int wn, void *r, int rn)
 	return UX_EIO;
 }
 
+/* the HD44780 behind a mock PCF8574: the instructions decoded from the
+ * nibbles taken on E's falling edges, as "c28 c0c d48 d69" in hd_log
+ */
+static char hd_log[2048];
+static int hd_len, hd_half, hd_hi, hd_prev, hd_last, hd_addr, hd_fail;
+
+static ux_err_t hd_xfer(int addr, const void *w, int wn, void *r, int rn)
+{
+	const uint8_t *b = w;
+	int i, rs;
+
+	(void)r, (void)rn;
+	hd_addr = addr;
+	if (hd_fail)
+		return UX_EIO;
+	for (i = 0; i < wn; i++) {
+		hd_last = b[i];
+		if ((hd_prev & 0x04) && !(b[i] & 0x04)) {
+			rs = b[i] & 1;
+			if (!hd_half)
+				hd_hi = b[i] >> 4;
+			else if (hd_len < (int)sizeof(hd_log) - 8)
+				hd_len += snprintf(hd_log + hd_len, sizeof(hd_log) - hd_len, "%s%c%02x",
+				                   hd_len ? " " : "", rs ? 'd' : 'c', hd_hi << 4 | b[i] >> 4);
+			hd_half ^= 1;
+		}
+		hd_prev = b[i];
+	}
+	return UX_OK;
+}
+
+static void hd_check(const char *what, ux_err_t e, const char *want)
+{
+	if (e || strcmp(hd_log, want))
+		fails++, printf("FAIL hd44780 %s: %d \"%s\"\n", what, e, hd_log);
+	hd_len = 0;
+	hd_log[0] = 0;
+}
+
+static void test_hd44780(void)
+{
+	struct ux_hd_cfg c = { UX_HD_I2C, { 0 }, 0, 16, 2, NULL, hd_xfer }, r;
+	static const uint8_t heart[8] = { 0, 10, 31, 31, 14, 4, 0, 0 };
+	ux_err_t e;
+
+	/* the three 0x3 and the 0x2 alone, then 0x28: decoded as pairs
+	 * "33" "32" "28"
+	 */
+	e = ux_hd_open(&c);
+	hd_check("open", e, "c33 c32 c28 c0c c06 c01");
+	if (hd_addr != 0x27 || !(hd_last & 0x08))
+		fails++, printf("FAIL hd44780 addr %x / backlight %x\n", hd_addr, hd_last);
+	hd_check("print", ux_hd_print(3, 1, "Hi", 2), "cc3 d48 d69");
+	hd_check("cut", ux_hd_print(14, 0, "abcd", 4), "c8e d61 d62");
+	hd_check("beyond", ux_hd_print(16, 0, "x", 1), "");
+	if (ux_hd_print(0, 2, "x", 1) != UX_EINVAL)
+		fails++, printf("FAIL hd44780 line 2 of 2\n");
+	hd_check("cursor", ux_hd_cursor(5, 0, 2), "c0d c85");
+	hd_check("glyph", ux_hd_glyph(1, heart),
+	         "c48 d00 d0a d1f d1f d0e d04 d00 d00 c80");
+	hd_check("clear", ux_hd_clear(), "c01");
+	e = ux_hd_backlight(0);
+	if (e || (hd_last & 0x08))
+		fails++, printf("FAIL hd44780 backlight off %d %x\n", e, hd_last);
+	if (!ux_hd_info(&r) || r.cols != 16 || r.addr != 0x27 || strcmp(r.map, "01234567"))
+		fails++, printf("FAIL hd44780 info\n");
+
+	/* 20x4: lines 2 and 3 after 0 and 1; a PCF8574A, another map */
+	c.cols = 20, c.rows = 4, c.addr = 0x3f;
+	hd_check("open 20x4", ux_hd_open(&c), "c33 c32 c28 c0c c06 c01");
+	hd_check("line 2", ux_hd_print(0, 2, "A", 1), "c94 d41");
+	hd_check("line 3", ux_hd_print(1, 3, "B", 1), "cd5 d42");
+	c.rows = 1, c.cols = 40;
+	hd_check("open 40x1", ux_hd_open(&c), "c33 c32 c20 c0c c06 c01");
+
+	/* errors */
+	c.rows = 4;
+	if (ux_hd_open(&c) != UX_EINVAL || ux_hd_info(NULL))
+		fails++, printf("FAIL hd44780 40x4 accepted\n");
+	c.rows = 3, c.cols = 16;
+	if (ux_hd_open(&c) != UX_EINVAL)
+		fails++, printf("FAIL hd44780 3 lines accepted\n");
+	c.rows = 2, c.map = "0123456";
+	if (ux_hd_open(&c) != UX_EINVAL)
+		fails++, printf("FAIL hd44780 short map accepted\n");
+	c.map = "00234567";
+	if (ux_hd_open(&c) != UX_EINVAL)
+		fails++, printf("FAIL hd44780 map twice the same bit\n");
+	c.map = NULL, hd_fail = 1;
+	if (ux_hd_open(&c) != UX_EIO || ux_hd_print(0, 0, "x", 1) != UX_EBUSY)
+		fails++, printf("FAIL hd44780 no chip\n");
+	hd_fail = 0, hd_len = 0, hd_log[0] = 0;
+	c.bus = UX_HD_GPIO;
+	if (ux_hd_open(&c) != UX_ENOTSUP)
+		fails++, printf("FAIL hd44780 GPIO on Unix\n");
+}
+
 static void test_rtc(void)
 {
 	long long t = 0;
@@ -1063,6 +1161,7 @@ int main(int argc, char **argv)
 	httpd_check("HEAD /t HTTP/1.0\r\n\r\n", 200, "Content-Length: 17\r\n\r\n");
 	httpd_check("GET /pic.png HTTP/1.0\r\n\r\n", 200, "hello");
 	test_rtc();
+	test_hd44780();
 	printf(fails ? "%d FAILED\n" : "all OK\n", fails);
 	return !!fails;
 }

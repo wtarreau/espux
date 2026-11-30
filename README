@@ -126,8 +126,8 @@ The headers, in include/:
     espux_console.h  the console on UART0 or USB            console_esp.c
     espux_net.h      NVS, the Wi-Fi station (or QEMU's      net_esp.c
                      Ethernet), its address, SNTP
-    espux_sys.h      time, memory pools, restart, random,   sys_esp.c
-                     reset reason, deep sleep, addresses
+    espux_sys.h      time, delays, memory pools, restart,   sys_esp.c
+                     random, reset reason, deep sleep, addresses
                      safe to read, strings kept (NVS)
     espux_fs.h       files by path: the C library's calls   (inline)
   ESP and Wio (net/lwip/):
@@ -137,6 +137,10 @@ The headers, in include/:
   chip drivers (drivers/, over espux's bus calls):
     espux_oled.h     SSD1306 OLED on I2C (128x32, 128x64,   ssd1306.c
                      72x40...): a 1 bpp framebuffer flushed
+    espux_rtc.h      DS1307 / DS3231 clock on I2C           rtc_ds.c
+    espux_hd44780.h  HD44780 character LCDs (1 to 4 lines   hd44780.c
+                     of 8 to 40): text at x, y over a
+                     PCF8574 (I2C), 6 pins or a 74HC595
   Wio Terminal platform (platform/wio/, Seeed's Arduino core), the
   same calls as on ESP so that an application's code is the same:
     espux_net.h      the RTL8720DN's Wi-Fi station through  net_wio.cpp
