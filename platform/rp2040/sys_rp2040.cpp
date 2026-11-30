@@ -20,6 +20,11 @@ void ux_sleep_ms(unsigned long ms)
 	delay(ms ? ms : 1);
 }
 
+void ux_delay_us(unsigned us)
+{
+	delayMicroseconds(us);
+}
+
 void ux_restart(void)
 {
 	rp2040.reboot();

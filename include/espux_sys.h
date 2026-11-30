@@ -24,6 +24,11 @@ unsigned long ux_ms(void);
 /* waits ms (at least one tick), letting other tasks run */
 void ux_sleep_ms(unsigned long ms);
 
+/* waits at least us microseconds, without yielding (a few hundred at
+ * most): for the timings of devices, not exact
+ */
+void ux_delay_us(unsigned us);
+
 void ux_restart(void);
 
 /* a memory pool where malloc() takes memory (the internal RAM, PSRAM,

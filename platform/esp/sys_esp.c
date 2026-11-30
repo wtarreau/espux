@@ -11,7 +11,9 @@
 #include "nvs.h"
 #if CONFIG_IDF_TARGET_ESP8266
 #include "esp8266/eagle_soc.h"
+#include "rom/ets_sys.h"
 #else
+#include "esp_rom_sys.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
 #include "esp_memory_utils.h"
@@ -28,6 +30,15 @@ unsigned long ux_ms(void)
 void ux_sleep_ms(unsigned long ms)
 {
 	vTaskDelay(ms >= portTICK_PERIOD_MS ? pdMS_TO_TICKS(ms) : 1);
+}
+
+void ux_delay_us(unsigned us)
+{
+#if CONFIG_IDF_TARGET_ESP8266
+	os_delay_us(us);
+#else
+	esp_rom_delay_us(us);
+#endif
 }
 
 void ux_restart(void)
