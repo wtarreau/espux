@@ -1,0 +1,614 @@
+Hardware tests to do
+====================
+
+What was only built, or run in QEMU, and needs a real board. Each item
+says what to try and what to look at; strike the ones done. QEMU has no
+display, ADC nor GPIO, and its SD and flash timings are not real ones.
+
+
+1. ODROID-GO (ESP32, board preset "ODROID-GO")
+----------------------------------------------
+
+Build with the preset ("idf.py menuconfig", menu "espux board", Board),
+flash, then open "idf.py monitor" to type.
+
+[x] build/ebasic.fw from tools/odroid-go-fw.py (port/esp32/README,
+    "ODROID-GO launcher") shows its tile (a sunset with "ebasic") in
+    the launcher, installs and boots.
+[x] Right after the launcher flashes and starts it (no power cycle),
+    the display works and FILES "SD:" lists the card: the launcher
+    leaves its SPI host connected to DMA channel 1, which is cleared.
+[x] FILES lists the examples without "SD:".
+[x] SAVE "t" then LOAD "t" work in this flash partition.
+[x] the launcher and its other firmwares still start afterwards;
+    ebasic starts at once from it, on the terminal if one answers,
+    else on the LCD.
+
+[x] Display: the right way up with MADCTL 0xe8, bright.
+[x] Red and blue not swapped (PAINT with color 4 is red).
+[x] BRIGHTNESS 0 to 100 works.
+[x] Console detection: on the terminal when one is connected at boot
+    (tested with bootterm), else on the LCD.
+[x] CONSOLE "LCD" / CONSOLE "SERIAL": works, nothing cleared.
+[x] Buttons: MENU breaks INPUT, VOLUME backspace, SELECT clears the
+    line, START Tab, A Enter, B space, the cross gives the arrows, also
+    with INKEY$.
+[x] Break while a program prints (sin.bas): Ctrl-C and MENU stop it.
+[x] Colors: COLOR works.
+[x] Graphics: CIRCLE, PAINT, LINE ... BF work.
+[x] RUN "sunset": looks right on the 320x240 LCD.
+[x] Speed: FOR I = 1 TO 200: PRINT I: NEXT should scroll smoothly (each
+    line redraws the whole screen, about 31 ms at 40 MHz). Try "LCD SPI
+    clock" 80 MHz too: VSPI's own pins allow it, the panel may not.
+[x] Editor on the LCD: LIST, move up with the cursor keys of the
+    terminal, change a line, Enter: the change is stored. The cursor
+    (2 pixel rows at the bottom of the cell) blinks.
+[x] Buttons, at the prompt: the cross moves the cursor and repeats when
+    held, A is Enter, B a space, SELECT Esc (clears the line), VOLUME
+    backspace, MENU stops a running program (FOR I=1 TO 1E6: NEXT).
+[x] Buttons in a program:
+        10 K$ = INKEY$: IF K$ = "" THEN 10
+        20 PRINT ASC(K$); LEN(K$): GOTO 10
+    the cross gives 0 2 (CHR$(0) + letter), A 13 1, B 32 1. Check that
+    left/right and up/down are not swapped (ADC thresholds in
+    main/keys_odroid.c, from the board's own firmware).
+[x] CP437 characters on the LCD.
+[x] SD card on SPI (CS 22): FILES "SD:" works, the display too.
+[x] SAVE "SD:x", LOAD "SD:x", the brightness kept.
+[x] Without card: FILES "SD:" says "Device unavailable", the screen
+    still works.
+[x] Swapping the card between two FILES "SD:" lists the new card's
+    files; removing it gives "Device unavailable", putting it back works
+    again, the display unaffected.
+
+Bluetooth keyboard (Bluetooth set up as in port/esp32/README, French
+layout), with the keyboard in pairing mode:
+[x] ebasic still starts and draws (the Bluetooth stack has enough RAM).
+[x] BTKEYB pairs with the keyboard, which then types; the games play
+    with it, without serial console.
+[x] BTKEYB shows the keyboard's name, the number to type if asked, then
+    "Keyboard connected"; BTKEYB then returns -1.
+[x] Letters, digits (with Shift), accents (e acute, a grave...),
+    AltGr symbols (# { [ | \ @ ] }), Caps Lock, arrows, Home/End,
+    Delete, Backspace, Enter and Esc type what they show; a held key
+    repeats. The touchpad does nothing.
+[x] Ctrl-C stops a running program (e.g. maze), as MENU does.
+[x] After a restart (RESET), a key pressed on the keyboard reconnects
+    it; same after switching the keyboard off and on.
+[x] BTKEYB DROP disconnects and forgets it; BTKEYB then returns 0.
+[x] BTKEYB UNLOAD says how many kB it freed (MEM before and after
+    agrees); BTKEYB then says to RESET; after RESET the keyboard
+    reconnects as before.
+
+XMODEM (lrzsz, e.g. picocom with --send-cmd "sx -vv" --receive-cmd
+"rx -vv", see GUIDE.txt "Files"), the text on the LCD or the terminal:
+[x] XRECV "SD:t.bas" then sending a program from the PC: "n bytes
+    received", LOAD "SD:t" and LIST show it; the same into the flash.
+[x] XSEND "t.bas" then receiving it on the PC: same contents.
+[x] A file of a few hundred kB both ways, then compared on the PC.
+[x] Ctrl-C while XRECV waits: "Device I/O Error" at once, the prompt
+    is back.
+[x] MENU while XRECV waits, and during a transfer (XSEND of a large
+    file, YSEND): cancelled, "Device I/O Error".
+[x] YMODEM (sb / rb): XRECV "SD:" keeps the PC's file name and exact
+    size (a binary file ending with ^Z bytes keeps them); YSEND "x"
+    arrives on the PC under its name, with its size.
+
+Function keys (buttons as F1 to F4):
+[x] MENU still stops a program (e.g. maze), SELECT still quits the
+    games (Esc), VOLUME erases in the line editor.
+[x] START at the prompt types BTKEYB and Enter, and pairs the keyboard
+    in pairing mode; "F4 (START): pair a Bluetooth keyboard" is shown under
+    the banner.
+[x] KEY LIST shows F1 CHR$(3), F2 CHR$(8), F3 CHR$(27), F4
+    "BTKEYB"+CHR$(13); KEY 4, "RUN" + CHR$(13) makes START run the
+    program.
+[x] F1 to F10 of the Bluetooth keyboard type the same texts (F1 stops a
+    program, F6 types FILES and Enter).
+
+PSRAM (enabled from 0.1-11; framebuffer, Wi-Fi and Bluetooth buffers):
+[x] MEM shows "PSRAM: ~4000 kB free" and a heap of well over 100 kB
+    with the keyboard connected (it was 25 kB without PSRAM): 117 kB.
+[x] hedgehog: F still shows 27 to 31 frames per second (the
+    framebuffer is now in PSRAM, slower than internal RAM): 29 to 31,
+    26 to 33 at worst, as before.
+[x] maze and sunset draw as before with the framebuffer in PSRAM.
+[x] hedgehog with Wi-Fi connected, the interpreter on core 1 (0.1-35):
+    29 to 30 as without Wi-Fi (26 to 28 before the pinning); over
+    telnet 27 to 29, down to 23 while holding an arrow.
+[x] A terminal taller than 30 rows with text above ebasic: it is
+    cleared at startup and by CLS; after resizing the terminal, ^L
+    adapts to its new size.
+
+Wi-Fi and networking (only run in QEMU over its Ethernet card):
+[x] WIFI shows "Off"; WIFI SCAN lists the networks around.
+[x] WIFI CONNECT "net", "key" shows "Connected, address ..."; an open
+    network with WIFI CONNECT "net" alone too. WIFI then shows the
+    network, channel and signal; PRINT WIFI$ the address.
+[x] After RESET, WIFI says "Off" (nothing joins at boot), WIFI CONNECT
+    alone joins the saved network.
+[x] Switching the access point off then on: WIFI says "Joining ...",
+    then the address comes back by itself. WIFI OFF: "Off".
+[x] With the Bluetooth keyboard connected, WIFI CONNECT still works
+    (with PSRAM: 117 kB of heap before, 89 kB after joining).
+[x] The keyboard keeps typing once Wi-Fi is up (radio shared).
+[ ] If WIFI CONNECT says "Out of memory": it suggests BTKEYB UNLOAD,
+    after which WIFI CONNECT works.
+[x] On the PC, "python3 -m http.server 8000" in the examples directory,
+    then HTTPRECV "http://<pc>:8000/maze.bas", "SD:" and RUN "SD:maze";
+    a large file (a few hundred kB) into the flash, compared on the PC.
+[x] PRINT HTTPGET$("http://<pc>:8000/nothing") says "File not found",
+    PRINT HTTPSTS shows 404; Ctrl-C and MENU stop a request to a host that
+    does not answer (e.g. http://192.168.1.250/).
+[x] HTTPRECV of the 1.7 MB ebasic.fw to SD:odroid/firmware/: 32 dots,
+    then "... bytes received in 8 s".
+[x] PRINT HTTPGET$(...) before any WIFI statement: "Device
+    unavailable", no reboot.
+[x] RAM disk: HTTPRECV the 1.7 MB ebasic.fw to "RAM:", FILES "RAM:"
+    shows it, MEM shows "RAM:" about 1.7 MB and PSRAM that much lower;
+    KILL "RAM:ebasic.fw" gives it back. RESET empties the RAM disk.
+[x] CHDIR shows FLASH:; CHDIR "SD:odroid/firmware" then FILES lists
+    the images; CHDIR ".." and CHDIR "/" go up; CHDIR "FLASH:" back.
+    With the card out, CHDIR "SD:" says "Device unavailable".
+[x] MKDIR "SD:tmp", SAVE "SD:tmp/x", RMDIR "SD:tmp" refused until
+    KILL "SD:tmp/x.bas"; the same on the flash (LittleFS).
+[x] COPY "RAM:ebasic.fw", "SD:odroid/firmware/" then the launcher
+    flashes it; COPY "game.bas", "RAM:" and back.
+[x] HTTPRECV a JSON reply into "t.json", then
+    PRINT JSONDEC$("@t.json", "<key>") shows the value.
+[x] LISTEN 23, "pw", then "telnet <address> 23" on the PC: password,
+    the banner, typing and the editor work there, "Session from ..."
+    on the LCD; SYSTEM or closing telnet gives the LCD back.
+[x] During the session, the Bluetooth keyboard, the buttons and the
+    UART all type too, whatever CONSOLE chose. CONSOLE typed on the
+    keyboard brings the text to the LCD, typed in telnet back to
+    telnet; CONSOLE "NET" from elsewhere too.
+[x] RUN "maze" from telnet, MENU or ^C in telnet stops it, then
+    CONSOLE typed in telnet gives the text back there.
+[x] A terminal taller than 30 rows (telnet or UART): the prompt is on
+    its last row, the scrolling uses the bottom 30 rows.
+
+
+2. ESP32-CAM (ESP32, board preset "ESP32-CAM")
+----------------------------------------------
+
+[ ] SD card on 1-bit SD/MMC: FILES "SD:", SAVE / LOAD "SD:name",
+    directories ("SD:dir/name"), removing and reinserting the card
+    between two commands. The flash LED (GPIO4) must stay off.
+[ ] PIN 4, 1 lights the flash LED, PIN 4, 0 turns it off; PIN(n) reads.
+[ ] BAUDRATE 9600 then switch the terminal to 9600: the prompt answers.
+[ ] RESET restarts the board.
+
+
+3. ESP32-C3/S3 with the USB console ("Console: USB Serial/JTAG")
+----------------------------------------------------------------
+
+[ ] The prompt appears on the USB port, the editor works, Ctrl-C
+    stops a program. BAUDRATE shows "Illegal function call".
+[ ] Unplugging the cable while a program prints does not hang it.
+[ ] On UART (C3 DevKit), BAUDRATE shows 115200 (QEMU said 3300).
+
+ESP32-S2 (Olimex ESP32-S2-DevKit-LiPo-USB, WROOM, no PSRAM), USB OTG
+console by the ROM's CDC-ACM (port/esp32/tools/build-s2.sh, in both
+ebasic and e32shell; images build-s2/ebasic-s2-full.bin and
+build-s2/esh-s2-full.bin, at 0x0, "--chip esp32s2"):
+[x] First flash with BOOT held while pressing RESET: /dev/ttyACM0
+    appears, esptool writes the image; after RESET the prompt comes on
+    /dev/ttyACM0 (picocom, any speed). Typing, the editor, Ctrl-C.
+[ ] Pasting a long program (the 4 kB receive buffer): no bytes lost.
+[x] "tools/build-s2.sh flash" a second time resets the board into its
+    bootloader by itself (DTR/RTS), no button needed.
+[x] A prompt without a newline ("Ok" in ebasic, "$ " in esh) shows at
+    once, not only after the next key.
+[ ] Unplugging the cable while a program prints does not hang it;
+    plugging it back gives the console again.
+[x] The RGB LED: ebasic "WS2812 18, &H200000" red, "&H002000" green,
+    "&H000020" blue (colors not swapped); esh "ws2812 18 002000".
+[x] WIFI CONNECT / wifi connect, then telnet, as on the ESP32.
+
+
+4. Wemos D1 mini (ESP8266)
+--------------------------
+
+Nothing was run, not even in QEMU.
+
+[x] Boots to "Ok" at 115200 bauds on the USB port; FRE(0) shows about
+    16 kB.
+[x] Files in SPIFFS: FILES lists the examples, SAVE / LOAD / KILL /
+    NAME, RUN "hanoi".
+[x] PIN 2, 0 lights the blue LED (GPIO2, active low); PIN 6 is refused.
+[ ] PEEK and POKE of a DRAM address (&H3FFE8000) work, other addresses
+    are refused.
+[ ] A long program (FOR I = 1 TO 1E5: NEXT) does not trigger the
+    watchdog.
+
+
+5. Wio Terminal
+---------------
+
+Only built (port/wio, "make upload"), nothing run.
+
+[ ] XRECV "x.bas" / XSEND "x.bas" over the USB serial line, as for the
+    ODROID-GO (section 1).
+[x] Swapping the SD card between two FILES "SD:": the Wio only remounts
+    after an error, so this may fail as on the ESP32 before its fix
+    (a status check before each access, port/esp32/main/port_esp32.c).
+
+[x] Display: banner, "Bytes free" and "Ok" on the LCD, the right way up
+    with the buttons on top (tft.setRotation(3) in port_wio.cpp), red
+    and blue not swapped: COLOR 4: PRINT "red": COLOR 1: PRINT "blue".
+[ ] Graphics: CIRCLE (160, 120), 50, 12: PAINT (160, 120), 4, 12, then
+    LOAD "SD:sunset" (copy examples/ to a card first) and RUN.
+[ ] Speed of a full screen scroll (FOR I = 1 TO 200: PRINT I: NEXT);
+    each line redraws the screen through TFT_eSPI.
+
+Wi-Fi (make NET=1, the default now; 16 colors; RTL8720DN firmware
+updated first with Seeed's ambd_flash_tool, see port/wio/README):
+[ ] Boot still reaches "Ok" on the USB terminal and on the LCD (rpcWiFi
+    now runs the sketch in a FreeRTOS task); buttons, FILES, graphics
+    in 16 colors (sunset), "Bytes free" as before.
+[ ] WIFI SCAN lists the networks (2.4 and 5 GHz), strongest first.
+[ ] WIFI CONNECT "ssid", "key": "Joining", then "Connected, address";
+    WIFI shows network, channel, dBm and address; PRINT WIFI$.
+[ ] LISTEN 23, "pw" then telnet to the board; PRINT HTTPGET$("http://
+    example.com/") (by name), and by a numeric address.
+[ ] WIFI OFF, then WIFI CONNECT alone joins the same network again.
+[ ] With an old RTL8720DN firmware: what happens (hang expected).
+[ ] make NET=0: 256 colors and no Wi-Fi as before.
+[ ] 5-way switch: arrows with repeat, pressed is Enter. Top buttons:
+    A (right) space, B Esc, C (left) breaks a running program. Check
+    that A and C are where the README says.
+[ ] INKEY$ test as for the ODROID-GO (section 1).
+[ ] Terminal on /dev/ttyACM0: typing works, the editor works on the LCD.
+[ ] Flash: first boot formats it (FILES shows nothing), SAVE "x",
+    FILES, LOAD "x", KILL "x", NAME, power off and on: files kept.
+[ ] SD card: FILES "SD:", LOAD "SD:hanoi", SAVE "hanoi" (copy to the
+    flash), card removed: "Device unavailable", reinserted: works.
+[ ] autorun: SAVE "autorun" with a short program, press RESET (or
+    type RESET): it runs at startup.
+[ ] PIN on a Grove pin (e.g. an LED on D0): PIN 0, 1 / PIN 0, 0.
+[ ] PWM 12, 440 sounds the buzzer, PWM 12, 0 stops it; PWM 1, 50, 7.5
+    centers a servo on D1; COUNT(0, 1000) with D0 wired to D1 under
+    PWM 1, 1000 gives about 1000.
+[ ] I2C 78, 77: I2CSCAN shows &H18 (the accelerometer);
+    ASC(I2CREAD$(&H18, 1, CHR$(&H0F))) is 51 (&H33, its WHO_AM_I).
+[ ] ADC(0) on a potentiometer: 0 to 3300; DHT(0) on a DHT22.
+[ ] FRE(0) shows about 32500; try "make MEMORY=65535" if RAM allows.
+[ ] Console on the USB terminal when picocom is open at power on, else
+    on the LCD; CONSOLE "LCD" / "SERIAL" as for the ODROID-GO.
+[ ] BRIGHTNESS 0 turns the backlight off, BRIGHTNESS 100 on again.
+
+
+6. GPIO, ADC, PWM, I2C, DHT (ESP32-CAM, ODROID-GO header, D1 mini)
+
+Free pins: ODROID-GO header GPIO4, 12, 15 (and GPIO2, the blue LED);
+D1 mini D1-D8 (see port/esp8266/README).
+
+[ ] PINMODE 4, OUT: PIN 4, 1 lights an LED; PINMODE 4, UP then PIN(4)
+    reads 1 open, 0 with a button to ground.
+[ ] PRINT PULSE(4, 0) with a button: the press length in us; 0 after
+    1 s without press.
+[ ] COUNT(4, 1000) on a known signal (e.g. PWM 2, 1000 wired to it):
+    about 1000; COUNT(4, 1000, ANY) about 2000.
+[ ] PWM 2, 1000, 25 dims an LED; PWM 13, 50, 7.5 centers a servo;
+    PWM 2, 0 stops. On the ODROID-GO, BRIGHTNESS still works meanwhile.
+[ ] ADC(34) (ESP32) on a potentiometer: 0 to about 3100, also with
+    Wi-Fi on; ADC(0) on the D1 mini: 0 to 1000 (3.2 V at A0).
+[ ] I2C 15, 4 on the ODROID-GO's header (21 is the LCD there; 21, 22
+    on a plain ESP32 board), I2CSCAN shows a module's address;
+    I2CREAD$ of a register gives sensible bytes.
+[ ] Board pins refused: PIN 16, 1 on the ODROID-GO (PSRAM, used to
+    crash it), PIN 1, 0 (console), PWM 14, 100 (backlight): "Illegal
+    function call"; ADC(36) works on ADC1 while the buttons do.
+[ ] DHT(4) and DHT(4, H) on a DHT22 (or DHT(4, T, 11) on a DHT11): the
+    temperature and humidity; unplugged: "Device Timeout".
+
+7. Games (examples/hedgehog.bas, examples/maze.bas)
+---------------------------------------------------
+
+On the ODROID-GO and the Wio Terminal, copied to the SD card if the
+flash has no file system ("RUN "SD:hedgehog""):
+
+[x] hedgehog and maze play well on the ODROID-GO.
+[x] Space (B on the ODROID-GO, A on the Wio) pauses, any key resumes.
+[x] hedgehog: F shows the frames per second in the status line (about
+    30 at most): 27 to 31 on the ODROID-GO. Vehicles
+    move without flicker or leftovers, the cross moves the hedgehog
+    one cell per press, A (Enter) starts, SELECT (Esc) quits.
+[x] maze: the mouse keeps going until a wall, turns where asked, the
+    cats leave the basket one by one; after a cheese they turn white
+    and the mouse can catch them. Does it feel smooth?
+[x] Both: the text (title, "GAME OVER") is on the LCD even with the
+    console on the terminal, and comes back to the terminal on exit.
+[x] sunset and the old examples with the console on the LCD: the
+    drawing stays after CLS (it was erased before, on the LCD only).
+
+
+8. Real flash and SD speeds
+---------------------------
+
+[ ] SAVE of a 200-line program in the internal flash: should take well
+    under a second (QEMU needs 10 to 20 s, not meaningful).
+
+
+9. espux drivers (ODROID-GO, ebasic and e32shell "espux" branches)
+--------------------------------------------------------------------
+
+The display, fonts, buttons, Bluetooth keyboard, SPI bus, SD card,
+flash and console moved to espux, shared with e32shell. Firmware
+0.2-4 (espux hardware layer and RAM disk only) passed: maze, hedgehog,
+DHT, BTKEYB, CONSOLE, RAM:, SD:. With espux's drivers, 0.2-5-84cf741
+and esh 0.1-3-a86e3ed passed: display, BRIGHTNESS, buttons, BTKEYB,
+SD card swap, hedgehog back to 29-32 fps, esh's lcd, pwm on the
+backlight, sd. Still to check:
+
+[x] ebasic (Wi-Fi now espux's): WIFI CONNECT, WIFI, WIFI SCAN (the
+    strongest first), WIFI OFF; HTTPGET$; after WIFI CONNECT a file
+    saved on SD: has today's date on a PC.
+[x] e32shell (network now espux's): joins at boot, "wifi status",
+    "wifi scan", "date" right after boot (SNTP), "ntp", "wifi off" then
+    "wifi connect ssid key".
+[x] e32shell with the Bluetooth keyboard (odroid-go preset): "bt
+    pair" with the keyboard in pairing mode (name, digits to type,
+    "keyboard connected"); typing on it gives the same as on the serial
+    terminal, arrows and history included, ^C stops "sleep 10"; "bt
+    layout fr" for AZERTY; after "reboot" it reconnects when a key is
+    pressed; Wi-Fi still works alongside ("wifi status", "heap");
+    "bt unload" frees its memory.
+[x] ebasic 0.2-11 (graphics and LCD console now espux's lib):
+    hedgehog and maze as before, frames per second (F) still 29-32;
+    PAINT, CIRCLE, DRAW; the LCD console: LIST, the screen editor,
+    scrolling, colors, CONSOLE "SERIAL" / "LCD".
+[x] e32shell 0.1-10, "disp" draws (ebasic's graphics, see GUIDE):
+    "disp clear blue; disp color yellow; disp size 3; disp text 0 0
+    été", "disp circle 160 120 50 red; disp fill 160 120 orange red",
+    "disp boxf 10 200 300 230 green white", "disp line 0 0 319 239
+    cyan"; showtemp.sh with "disp" instead of "lcd"; "disp save
+    /ram/s.png" and "disp output png /ram/t.png 100 50; ...; disp
+    output close" seen in a browser after "httpd -b /ram"
+    (http://<board>/s.png).
+[x] e32shell "lcd": "lcd bright 20", "lcd off", "lcd on", "lcd".
+[x] HTTP client now espux's (ebasic 0.2-15, e32shell 0.1-11): on
+    Wi-Fi, PRINT HTTPGET$("http://example.com/")... and HTTPRECV of a
+    large file in ebasic; "http get", "http recv -v" and a 404 in esh.
+[x] e32shell "ctty lcd": the console on the display (40x15), prompt,
+    typing on the serial port and on the BT keyboard, cursor blinking,
+    "ls -l" scrolling, accents ("echo été 21°C"), "ctty lcd 8"
+    (40x30), "ctty serial" back; "ctty" typed on the BT keyboard goes
+    to the display, typed on the serial port back there; a command
+    longer than 40 characters wraps and edits fine there; "disp"
+    drawing while the console is on the display (no hang).
+[x] e32shell: "spi xfer" to a device on the bus, "gpio wait 0 fall"
+    with VOLUME pressed (refused: a button) and on a header pin.
+[x] ebasic's Wio port now on espux's drivers (platform/wio: LCD,
+    buttons, files, PIN/PWM/I2C..., console; port/hw/hw_ux.c shared
+    with the ESP ports): run section 5 again, all of it, NET=1 and
+    NET=0. Same for the ESP32's PIN, PWM, I2C... (section 6), now in
+    port/hw/hw_ux.c.
+[x] ebasic on the D1 mini (ESP8266): PWM 2, 1000, 25 dims the blue
+    LED, a second PWM at another frequency gives "Device unavailable";
+    I2C 4, 5: I2CSCAN finds a module (0x3c for an SSD1306), I2CREAD$.
+[ ] e32shell on the Wio Terminal (port/wio, "make SSID=.. PASSWORD=..
+    upload"): prompt on /dev/ttyACM0, "free" (heap and rtos pools),
+    "ls /", "echo x > a; cat a", "sd" and "ls /sd", "wifi status",
+    "ip", "ntp", telnet with the printed password, "telnetpw" kept after
+    a reset, "disp clear blue; disp circle 160 120 50 red", "lcd off",
+    "ctty lcd" then "ctty serial", "gpio read" a button, "i2c scan"
+    (0x18 on 78, 77: "i2c pins 78 77"), "pwm 12 440 50" (buzzer),
+    "reboot".
+[x] e32shell "free" (replaces "heap"): on the ODROID-GO, two rows
+    "internal" and "psram"; on the D1 mini one "ram" row; $FREE set.
+[x] e32shell on the D1 mini: "i2c scan" on GPIO4/5, "i2c read",
+    "pwm 2 1000 25" dims the LED, "adc mv 0".
+[x] e32shell on the alarm clock (ESP8285, 1 MB, SSD1306 128x32 on
+    GPIO4/5; port/esp8266/README: sdkconfig.1mb, "espux board" OLED):
+    boots, files kept in the 256 kB SPIFFS, "oled" shows 128x32 at
+    0x3c, "disp size 1; disp seg7 0 5 12:34" shows big digits the
+    right way up (else CONFIG_UX_OLED_FLIP), "disp text 80 8 ok",
+    "oled contrast 5", "oled invert on", "oled off" / "on" keeps the
+    picture; "pwm 14 200 50" on the light; "gpio wait 12 fall" with a
+    button; "ntp sync" after joining Wi-Fi returns at once (status 0),
+    "ntp off; ntp sync" says "off"; telnet works; "free" with Wi-Fi.
+    Buttons (CONFIG_ESH_BUTTONS "12,13"): "button" lists both "up";
+    "while button wait 12,13; do echo $PIN $EVENT; done": a short
+    press gives short, a long one long then repeat every 200 ms; no
+    double press from bounces. A short press during "sleep 3" then
+    "button 12" prints 1 (not missed), again 0. Holding 12 at power on
+    prints "autorun skipped". (In QEMU, whose pins read 0: long,
+    repeat, "button 5" 2 then 0, autorun skipped.)
+[x] e32shell on the D1 mini, Wi-Fi: "wifi scan" lists networks,
+    "wifi connect ssid key" gets an address (fixed by espux 634cd2e:
+    before, "no network: Wi-Fi cannot start" at boot). Flashed with
+    the SDK's esptool 2.4 (an older one left the board silent).
+[x] D1 mini: no "I (...) wifi:state" lines at boot nor at "wifi
+    connect". CONFIG_LOG_SET_LEVEL alone did not do it (the Wi-Fi
+    libraries print with printf() under their own level), nor did
+    espux 4ac4b22 (the blob calls ets_printf() unconditionally): needs
+    esh and ebasic built with espux c1f2065 or later (ets_printf
+    wrapped). Error messages and crash dumps must still show.
+[x] D1 mini with an SSD1306 on D2/D1 (default build, esh 1c57397 or
+    later): after a cold power-on (not only a warm reboot), "oled"
+    shows 128x32 at 0x3c, no "no OLED" at boot; "i2c scan" shows
+    0x3c. Before 1c57397 a cold boot missed the panel.
+[x] Still to try (the boot state is ok), D1 mini with the SSD1306:
+    without a panel: "no OLED" at boot, "oled" says "no panel at 0x3c",
+    then plug it in and "oled" finds it, "disp text 0 0 hi" shows. "oled
+    addr 0x3d" says no panel, "oled addr 0x3c" again finds it. Watch
+    whether "i2c scan" ever shows 0x2c again (seen once before 1c57397).
+[x] e32shell "version" on each board prints "esh 0.1-N-hash"
+    matching the flashed build, and "echo $VERSION" the same. D1
+    mini: ok.
+[x] e32shell quick button taps (esh 863ca42, espux bdda0f6 or
+    later; alarm clock, or a button on a D1 mini pin): "while button
+    wait 12,13; do echo $PIN $EVENT; done", then tap as fast as
+    possible 20 times: 20 "short", none lost, no double from one tap
+    (contact bounce). Two taps in quick succession (about 100 ms
+    apart) give two. Held 1 s: "long" then "repeat" as before.
+[x] e32shell "help" (esh 32fa762 or later) on the D1 mini and the
+    ODROID-GO: names sorted, "bootreason" and "oled" apart; "help
+    disp" one line per sub-command. "fgrep -n alarm autorun" and
+    "fgrep -c -w x a b", "head -3 autorun" on SPIFFS / LittleFS.
+    D1 mini: "help disp | fgrep fill" and "head -4" ok. "fgrep -h a *"
+    (esh bb70dc5) prints no file names. "tail -3 autorun", "tail
+    -n1 f", "head -n1 f" (esh 5e647c9) on SPIFFS and LittleFS: a
+    file is read backwards with seeks, so check a long one too.
+[x] e32shell globbing (esh d83d8f5 or later) on the D1 mini (flat
+    SPIFFS) and the ODROID-GO (LittleFS, SD card): "echo *", "ls *.esh",
+    "fgrep -n x *.esh", "cat /sd/*.txt"; "echo '*'" stays "*". "help
+    kv" and "kv help" print the same lines (esh 1ca3f31). D1 mini:
+    "fgrep a *" lists both files, names first: ok.
+[x] e32shell "kv" (ODROID-GO, D1 mini, alarm clock): "kv set alarm
+    time 7:30", "kv list alarm" after a reboot still shows it; set from
+    a telnet session, "kv get alarm time" on the console sees it; "kv
+    del alarm time", "kv del alarm". On the Wio: the same, kept in the
+    hidden /.espux_kv file. "kv list" alone (esh 1f53a37 or later)
+    names each namespace once: "alarm", and "esh" once a telnet
+    password is set; not the SDK's Wi-Fi data. "kv list" alone: ok.
+[x] e32shell on the ESP8285 alarm clock built with
+    port/esp8266/tools/build-1mb.sh (esh 14e7828 or later):
+    build-1mb/esh-1mb-full.bin flashed at 0x0 with "-fm dout -fs 1MB"
+    boots (dio does not on the 8285), "version", files kept after a
+    reset. The D1 mini keeps build/esh-full.bin (dio, 4MB).
+[x] e32shell "ping host [ms]" (esh 168b443): "ping 192.168.1.1;
+    echo $? $PINGMS" prints "reply from ... ms" and 0 with a time;
+    an address with nobody prints "no reply" after 2 s, status 1;
+    "ping nosuch.invalid" status 2; on the D1 mini and the ODROID-GO.
+    Reported working by the user.
+[x] e32shell "httpd -e cmd" (esh 3e037ca) on the D1 mini with the
+    DHT22: "page() { dht 4 >/dev/null; echo $TEMP $HUMIDITY; }" then
+    "httpd -q -e page"; "curl http://board/x?y" gives fresh values,
+    HTTP_TYPE / HTTP_STATUS set in page change the answer; 5 curls at
+    once all get their page (served in turn), ^C stops it; "free"
+    after many requests is unchanged. Reported working by the user.
+[x] e32shell "httpd -b -e cmd" (esh 1f80b6c): page() defined in
+    autorun, then "httpd -b -q -e page": the boot goes on to the
+    prompt, curl gets the pages; "httpd -k" stops it and it can be
+    started again; errors of page go to the console; "free" settles
+    after many requests and restarts (QEMU: 219.5 kB after 30).
+    Reported working by the user.
+[x] ebasic ON HTTPD (ODROID-GO with Wi-Fi, D1 mini): "10 ON HTTPD(80)
+    GOSUB 1000: HTTPD ON: END" and "1000 PRINT #1, "t"; TIMER: RETURN",
+    RUN, then a browser on http://board/ gets the page at the prompt;
+    a page reloaded quickly many times answers at once; typing a line
+    meanwhile is not disturbed; HTTPD 404 / HTTPD 200, "text/html" in
+    the handler; with the LCD console on the ODROID-GO too; LISTEN and
+    a telnet session at the same time.
+    Reported working on the ODROID-GO by the user; D1 mini to try.
+[x] ebasic ON TIMER(1) GOSUB with TIMER ON on a board: runs while a
+    program loops on SLEEP and at the prompt; MEM unchanged after an
+    hour of both.
+[x] ebasic ON KEY on the ODROID-GO: "10 ON KEY(11) GOSUB 1000: KEY(11)
+    ON", "20 ON KEY(1) GOSUB 1100: KEY(1) ON", "30 GOTO 30", handlers
+    printing: the cross's up and MENU (F1) call them, the other buttons
+    do nothing visible; also from the serial terminal's arrows and F1,
+    and KEY 15, " " with ON KEY(15) for the B button (space). At the
+    prompt the buttons edit again.
+[x] ebasic ON PIN (ODROID-GO A button is not a GPIO: use a push button
+    from a free pin to GND, D1 mini GPIO0 FLASH button):
+    "PINMODE 0, UP: ON PIN(0, 0) GOSUB 1000: PIN(0) ON: END" and
+    "1000 N = N + 1: PRINT N: RETURN": one count per press (bounces
+    dropped), also at the prompt; a quick tap is not missed while a
+    program loops on SLEEP 5; PIN(0) STOP holds one press until ON.
+[ ] DS1307 / DS3231 RTC module on I2C (any board, e.g. D1 mini D2/D1
+    = GPIO4/5): esh "i2c pins 4 5; i2c scan" shows 0x68; "rtc" says
+    its time is not set on a new module; after ntp, "rtc -w" then
+    "rtc" shows UTC; power off, unplug the network, power on: "rtc -s;
+    date" gives the right time. ebasic: "I2C 4, 5: RTC: PRINT DATE$;
+    " "; TIME$" after a power cycle without Wi-Fi; "RTC UPDATE" after
+    WIFI CONNECT. A DS3231 (ZS-042 board) and a DS1307 (Tiny RTC) if
+    available: the latter needs 5 V on many modules.
+[x] ebasic DATE$ / TIME$ on a board: 01-01-1970 and the time since
+    boot without Wi-Fi; the UTC date and time a few seconds after WIFI
+    CONNECT ("NTP" says "clock set"). DATE$ = "12-25-2030": TIME$ =
+    "08:00" changes both. NTP UPDATE brings the right time back
+    within a second or two; NTP UPDATE without Wi-Fi gives "Device
+    unavailable"; NTP "time.google.com" then NTP UPDATE works; NTP OFF
+    then NTP says "Off". ESP32 and Wio.
+[x] ebasic time zone: ENVIRON "TZ=CET-1CEST,M3.5.0,M10.5.0/3" then
+    PRINT TIME$ gives the local time (UTC+1 in winter, +2 in summer);
+    PRINT ENVIRON$("TZ") shows it; ENVIRON "TZ=" back to UTC. On the
+    ESP32, "Time zone" set in menuconfig gives it at startup. ESP32,
+    ESP8266, Wio.
+[x] ebasic SHELL (e32shell built in, ESP32; tested in QEMU): SHELL
+    gives e32shell's "$ " prompt on the serial console, "ls", "free",
+    "wifi", "gpio read 0" work, "exit" comes back to BASIC with the
+    editor usable (LIST, editing on the screen). The same on the
+    ODROID-GO's display with the Bluetooth keyboard (40 columns, line
+    editing), and in a telnet session of LISTEN. SHELL "ls /sd" prints
+    the card; PRINT SHELL$("wifi") after WIFI CONNECT; "wifi connect"
+    in the shell then WIFI$ in BASIC shows the address; ^C stops
+    SHELL "while true; do echo x; done". BTKEYB and the buttons keep
+    working after a SHELL. ESP32-S2 (USB console, ebasic 0cb1987):
+    SHELL, "exit" and SHELL "ls" work, reported by the user.
+[ ] HD44780 character LCD (ebasic CLCD, e32shell clcd; espux's
+    driver passes its unit test, no LCD tested yet). For each wiring:
+    - PCF8574 backpack (most common): "I2C 21, 22: CLCD "I2C", 16, 2"
+      (I2C 4, 5 on the D1 mini), CLCD 0, 0, "Hello" then CLCD 3, 1,
+      "World": text on both lines at the right places; CLCD LIGHT 0
+      and 1; CLCD CLS; CLCD CURSOR 5, 1, 2 blinks there; CLCD CHAR 1,
+      0, 10, 31, 31, 14, 4, 0, 0 then CLCD 0, 0, CHR$(1): a heart. A
+      PCF8574A at &H3F. esh: "i2c pins 21 22; clcd i2c 16x2; clcd
+      print 0 1 hello; clcd" shows "i2c -m 01234567 16x2 0x27".
+    - 4 bits on 6 pins: CLCD "GPIO", 16, 2, rs, e, d4, d5, d6, d7.
+    - 74HC595 with latch (3 pins) and the 2-wire wiring (diode and
+      resistor to E): CLCD "595", 16, 2, data, clock [, latch]; give
+      map$ if the bits differ ("-m map" for esh).
+    - 20x4: lines 2 and 3 in place; a 16x1 as 8x2. ESP32, ESP8266,
+      Wio; esh also on the RP2040.
+[x] WS2812 (ebasic and e32shell, ESP32, D1 mini, Wio; RP2040 by
+    esh): a strip or ring on a pin (5 V chains often take 3.3 V data):
+    ebasic "WS2812 4, &HFF0000, &H00FF00, &H0000FF" lights red, green,
+    blue on the first three; "WS2812 4, STRING$(90, 0)" turns 30 off;
+    esh "ws2812 4 ff0000 00ff00 0000ff", "ws2812 4 30*000000". Check
+    the colors are not swapped (G, R, B order) and the far end of a
+    long strip (300) shows no flicker, with Wi-Fi busy on the ESP32.
+    Works on the ESP32-S2 (ebasic, the board's LED on GPIO18, colors
+    right, reported by the user, see section 3); a long strip and the
+    other boards when one is at hand.
+[x] e32shell "mqtt" (esh 6b96845) on the D1 mini, real broker:
+    "mqtt connect [-u u -P p] broker", "every 60 'dht 4 >/dev/null &&
+    mqtt pub home/out/temp $TEMP'": one connection only in the
+    firewall's logs over hours, values arriving ("mosquitto_sub -v -t
+    'home/#'"); restart the broker: the next pub connects again;
+    "mqtt pub -q 1 t x" status 0; "mqtt state"; "mqtt close".
+    Reported working by the user; watch the firewall's logs over a
+    long run (one connection) and a broker restart.
+[x] e32shell "pwm fade" (D1 mini LED on GPIO2, alarm clock light on
+    GPIO14, ODROID-GO): "pwm 2 1000 0; pwm fade -q 2 5000 100" brightens
+    smoothly over 5 s while the prompt is back at once; "pwm 2" shows
+    the duty reached and "fading"; "pwm 2 1000 50" during a fade stops
+    it there; buttons stay responsive during a fade. Watch for flicker
+    on the ESP8266 (each step calls pwm_set_duty + pwm_start).
+[x] e32shell "disp seg7 -u 1 0 5 12:34" on the alarm clock's OLED:
+    the "2" underlined. "date -v; echo $HOUR:$MIN" with the clock set.
+[x] e32shell "json": "http get http://worldtimeapi.org/api/ip |
+    json datetime" (or any JSON API) on the ODROID-GO and the D1 mini.
+
+
+10. RP2040-0.42LCD (e32shell port/rp2040)
+-------------------------------------------
+
+Only built ("make", build/esh.ino.uf2 copied to the RPI-RP2 drive with
+BOOT held at plug-in), nothing run. No network on this port.
+
+[ ] Boot: "picocom /dev/ttyACM0", Enter gives the prompt; "ls", "free"
+    (about 200 kB of heap), "bootreason" says poweron, then software
+    after "reboot" and reset after the RESET button.
+[ ] Files on LittleFS (formatted at the first boot): "echo hi > a",
+    "cat a" and "df" after a reboot; "mkdir d", "mv a d/b", "rm d/b".
+[ ] "kv set t a 1", "kv get t a" after a reboot.
+[ ] OLED (72x40 on GPIO 22/23): "disp text 0 0 hello" readable,
+    centred, not shifted by a few columns (column offset 28); "oled
+    contrast 10", "oled invert on", "oled off". "ctty lcd 8" (9x5
+    characters of 8x8; on an OLED too?).
+[ ] "i2c scan" shows 3c (the OLED) on the default bus 22/23.
+[ ] GPIO: "gpio write 25 1" on a free pin with a LED; "gpio read" of a
+    pin with "gpio mode n up"; "pulse", "count" on a pin wired to a
+    PWM one: "pwm 2 1000 50; count 3 1000" with 2 and 3 joined gives
+    about 1000 rises (2 and 3 are one slice: one frequency).
+[ ] "pwm 2 1000 50" then "pwm 3 2000 50": refused (same slice); "pwm
+    18 1000 50" while 2 runs: refused (same output).
+[ ] "adc mv 26" (or 27, 28, 29) with the pin tied to 3V3: about 3300.
+[ ] "gpio wait" on two pins, a level already there
+    returns at once; a short pulse is caught.
+[ ] "dht n" with a DHT22 if one is at hand.
